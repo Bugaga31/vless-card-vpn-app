@@ -150,7 +150,11 @@ object RouteLiveness {
     /** The configured check URL first, then the fastest winner from last time, then the rest; HTTPS only. */
     fun urls(testUrl: String): List<String> =
         (listOf(testUrl.trim(), preferredUrl, GSTATIC, CLOUDFLARE) + EXTRA_CHECK_URLS)
-            .filterNotNull().filter { it.startsWith("https://") }.distinct().take(21)
+            .filterNotNull().filter { it.startsWith("https://") }.distinct()
+            // 1.2.193: the witness pool grew to 21 in 1.2.190, but this cap stayed at 21 — with the check URL,
+            // the winner and the two generic fallbacks ahead of them only 17 of the 21 EXTRA witnesses ever
+            // raced. Cap now covers the full pool (25) so every restored witness takes part again.
+            .take(25)
 
     /** Fixed anycast targets plus a few TCP VLESS endpoints (so a closed lab network still has a physical witness). */
     fun targets(endpoints: List<Pair<String, Int>>): List<Pair<String, Int>> =
