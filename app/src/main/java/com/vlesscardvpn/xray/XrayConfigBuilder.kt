@@ -404,9 +404,12 @@ object XrayConfigBuilder {
                     .put("tolerance", 0.3).put("baselines", JSONArray().put("400ms").put("1s")))
             }
             val bals = arr(JSONObject().put("tag", "balancer").put("selector", arr(PROXY_PREFIX)).put("strategy", strategy()).put("fallbackTag", "${PROXY_PREFIX}0"))
-            // fallback of «heavy» is the whole balancer pool's first server: a dead fast server never stops the video
+            // 1.2.196 fix: the «heavy» fallback now points at the first NON-heavy server of the whole pool.
+            // It used to point at the first heavy server itself, so when every fast server died the fallback
+            // landed back on the dead pool and the video stalled; a dead fast server no longer stops the video.
+            val firstNonHeavy = servers.indices.firstOrNull { it !in heavy }
             if (heavyOn) bals.put(JSONObject().put("tag", "heavy").put("selector", JSONArray(heavy.sorted().map { "$PROXY_PREFIX$it" }))
-                .put("strategy", strategy()).put("fallbackTag", "$PROXY_PREFIX${heavy.minOrNull() ?: 0}"))
+                .put("strategy", strategy()).put("fallbackTag", "$PROXY_PREFIX${firstNonHeavy ?: 0}"))
             servicePools.filterValues { it.size > 1 }.forEach { (id, pool) ->
                 bals.put(JSONObject().put("tag", "service-$id").put("selector", JSONArray(pool.map { "$PROXY_PREFIX$it" }))
                     .put("strategy", strategy()).put("fallbackTag", "$PROXY_PREFIX${pool.first()}"))
