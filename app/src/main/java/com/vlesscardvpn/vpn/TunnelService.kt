@@ -1946,6 +1946,10 @@ class TunnelService : VpnService() {
             cm.getNetworkCapabilities(it)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true) }
         curNet = initial
         handoff.seed(initial?.let { NetworkHandoff.Snapshot(it.toString(), Net.key(this, it), Net.pathRevision(this,it)) })
+        // 1.2.195: capabilities events fire on every bandwidth-estimate tick (tens per minute on modern Android);
+        // queue the refresh only when the transport set of this network actually changed — validation recovery is
+        // handled by the wake above, and a same-network refresh was always an early-return churn anyway.
+        val lastCapsTransports = java.util.concurrent.ConcurrentHashMap<String, String>()
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) = queueNetworkRefresh()
             override fun onLost(network: Network) = queueNetworkRefresh()
@@ -1953,7 +1957,18 @@ class TunnelService : VpnService() {
                 val selected = Net.underlying(this@TunnelService)?.toString()
                 if (validationWake.observe(network.toString(), selected, caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)))
                     networkWakeSignals.trySend(Unit) // hint only: the normal SOCKS and physical probes still decide
-                queueNetworkRefresh()
+                val caps_ = caps
+                val transports = listOf(
+                    caps_.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
+                    caps_.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR),
+                    caps_.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET),
+                    caps_.hasTransport(NetworkCapabilities.TRANSPORT_BLUETOOTH),
+                    caps_.hasTransport(NetworkCapabilities.TRANSPORT_LOWPAN)
+                ).joinToString(",")
+                if (lastCapsTransports[network.toString()] != transports) {
+                    lastCapsTransports[network.toString()] = transports
+                    queueNetworkRefresh()
+                }
             }
             override fun onLinkPropertiesChanged(network: Network, links: LinkProperties) = queueNetworkRefresh()
         }
