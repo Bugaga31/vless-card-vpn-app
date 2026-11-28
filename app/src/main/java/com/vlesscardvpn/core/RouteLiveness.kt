@@ -113,9 +113,12 @@ object RouteLiveness {
      *  the three fallbacks are deduplicated, and 1.2.181 gives the ping its own 5 s timeout so one dead URL cannot stall the test. */
     fun pingMs(client: okhttp3.OkHttpClient): Int {
         val chain = listOfNotNull(preferredUrl, GSTATIC, CLOUDFLARE).filter { it.startsWith("https://") }.distinct()
+        // 1.2.194: one client for the whole fallback chain — a fresh OkHttpClient per fallback rebuilt the
+        // connection pool and dispatcher every hop, so even a fast fallback paid a fresh TLS handshake setup.
+        val probe = client.newBuilder().callTimeout(5, java.util.concurrent.TimeUnit.SECONDS).build()
         for (u in chain) {
             try {
-                val c = client.newBuilder().callTimeout(5, java.util.concurrent.TimeUnit.SECONDS).build()
+                val c = probe
                 val t0 = System.nanoTime()
                 c.newCall(okhttp3.Request.Builder().url(u).header("User-Agent", "Mozilla/5.0").build()).execute().use { resp ->
                     if (resp.code in 100..599) return ((System.nanoTime() - t0) / 1_000_000).toInt()
