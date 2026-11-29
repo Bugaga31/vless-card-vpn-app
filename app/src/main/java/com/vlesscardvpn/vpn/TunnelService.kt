@@ -1327,7 +1327,8 @@ class TunnelService : VpnService() {
         maintenanceJob = scope.launch {
             try {
                 while (current()) {
-                    if (com.vlesscardvpn.core.SessionHold.active()) { delay(5000); continue }
+                    // 1.2.223: the maintenance loop's call hold polls every 15 s instead of 5 s.
+                    if (com.vlesscardvpn.core.SessionHold.active()) { delay(15_000L); continue }
                     // 1.2.221: a maintenance reconnect while the phone sleeps is a tunnel rebuild nobody
                     // is waiting for (wake signal, Xray restart, warm-up); hold the loop while asleep and
                     // apply it promptly once the phone is awake again — the awake path is unchanged.
@@ -1382,7 +1383,9 @@ class TunnelService : VpnService() {
                     com.vlesscardvpn.core.BackgroundOptimization.clear()
                     break
                 }
-                if (com.vlesscardvpn.core.SessionHold.active()) { com.vlesscardvpn.core.BackgroundOptimization.show(com.vlesscardvpn.core.BackgroundOptimization.Stage.HOLD); delay(5000); continue }
+                // 1.2.223: during a call the HOLD poll stretches to 15 s — a call can last minutes, and
+                // 5 s wake-ups buy nothing here; the deferred apply happens within 15 s of the call end.
+                if (com.vlesscardvpn.core.SessionHold.active()) { com.vlesscardvpn.core.BackgroundOptimization.show(com.vlesscardvpn.core.BackgroundOptimization.Stage.HOLD); delay(15_000L); continue }
                 while (asleep() && Tunnel.status.value.state == Tunnel.State.CONNECTED) { com.vlesscardvpn.core.BackgroundOptimization.show(com.vlesscardvpn.core.BackgroundOptimization.Stage.POWER); delay(com.vlesscardvpn.core.BackgroundReservePolicy.RETRY_MS) } // no re-tests while the phone sleeps
                 // Starting test cores/downloads is itself load, even when their resulting reconnect is deferred.
                 val startupRemaining = com.vlesscardvpn.core.MaintenanceReconnectPolicy.remaining(
