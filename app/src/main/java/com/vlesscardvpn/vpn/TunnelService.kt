@@ -1246,7 +1246,15 @@ class TunnelService : VpnService() {
     private fun warmUp() {
         val auth = Tunnel.socks ?: return
         scope.launch(Dispatchers.IO) {
-            if (!com.vlesscardvpn.core.PhonePower.refresh(this@TunnelService).allowed) return@launch
+            // 1.2.204: a warm-up the phone-power gate blocked is retried, not dropped: 4 bounded
+            // waits (30s, 60s, 90s, 120s) re-check the gate, so an eco/battery-saver phone still
+            // gets its DNS cache warmed once the gate lifts. The tunnel dropping ends the retry.
+            for (attempt in 0..4) {
+                if (attempt > 0) delay(30_000L * attempt)
+                if (Tunnel.status.value.state != Tunnel.State.CONNECTED) return@launch
+                if (com.vlesscardvpn.core.PhonePower.refresh(this@TunnelService).allowed) break
+                if (attempt == 4) return@launch
+            }
             WARM.take(com.vlesscardvpn.core.PhonePower.state.value.realParallel).forEach { h -> launch { runCatching { Tester.dnsViaSocks(auth.port, auth.user, auth.pass, h) } } }
         }
     }
