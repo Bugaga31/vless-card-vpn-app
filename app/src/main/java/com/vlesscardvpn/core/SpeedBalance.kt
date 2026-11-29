@@ -13,7 +13,9 @@ object SpeedBalance {
         val best = speeds.maxOrNull()?.coerceAtLeast(1)?.toDouble() ?: 1.0
         return speeds.mapIndexed { i, kbps ->
             val relative = if (kbps > 0) best / kbps else 16.0
-            val baseline = latencies.getOrNull(i)?.takeIf { it > 0 }?.coerceAtMost(60000)?.toDouble() ?: 100.0
+            // 1.2.202: an RTT we have not measured yet sits midway between the 400ms/1s baselines,
+            // so a not-yet-probed route no longer sinks below every measured one (the old flat 100ms).
+            val baseline = latencies.getOrNull(i)?.takeIf { it > 0 }?.coerceAtMost(60000)?.toDouble() ?: 250.0
             (100.0 * relative / baseline).pow(2).coerceIn(1e-8,1e12)
         }
     }
