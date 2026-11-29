@@ -297,11 +297,13 @@ class DpiSet(private val context: Context) : AutoCloseable {
     private var watch: kotlinx.coroutines.Job? = null
 
     /** Every 2 s: a crashed ByeDPI / zapret process is restarted on its port (logged for the e2e and diagnostics). */
-    fun watch(scope: kotlinx.coroutines.CoroutineScope) {
+    fun watch(scope: kotlinx.coroutines.CoroutineScope, asleep: () -> Boolean = { false }) {
         watch?.cancel()
         watch = scope.launch(Dispatchers.IO) {
             while (isActive) {
-                delay(2000)
+                // 1.2.226: the dead-process watchdog polls every 2 s awake; asleep it stretches to 10 s so
+                // doze is not woken every 2 seconds while the phone sleeps.
+                delay(if (asleep()) 10_000L else 2000)
                 onRuntimeChange?.invoke()
                 for (p in procs.toList()) if (!p.alive) {
                     // Invalidate observations before restarting, not after returning to green.

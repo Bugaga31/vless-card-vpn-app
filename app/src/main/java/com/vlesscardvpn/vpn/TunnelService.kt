@@ -344,7 +344,7 @@ class TunnelService : VpnService() {
             connectPhase = "dpi"
             val set = DpiSet(this); dpi = set
             set.start(settings, network, needCurrent, fixed, allowLocal = BuildConfig.DEBUG)
-            set.watch(scope)
+            set.watch(scope) { asleep() }
             if (measuredChain?.choice?.chain?.layout == com.vlesscardvpn.core.AutoChainSelection.Layout.DPI_SERVER) {
                 val choice=measuredChain.choice
                 val actual=if(choice.dpiStrategy == Masks.CURRENT_DPI) set.current else DpiStrategies.byId(choice.dpiStrategy,settings)
