@@ -598,7 +598,9 @@ class TunnelService : VpnService() {
         qualityVerifyJob=scope.launch(start=kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
                 delay(delayMs)
-                while (checkJob?.isActive==true && serviceCheckKey()==key && Tunnel.status.value.state==Tunnel.State.CONNECTED) delay(1000)
+                // 1.2.227: the quality-recheck wait polls every 1 s awake; asleep it stretches to 5 s so a
+                // long service check does not wake doze every second.
+                while (checkJob?.isActive==true && serviceCheckKey()==key && Tunnel.status.value.state==Tunnel.State.CONNECTED) delay(if (asleep()) 5_000L else 1000)
                 if (serviceCheckKey()==key && Tunnel.status.value.state==Tunnel.State.CONNECTED) {
                     qualityVerifyJob=null
                     verifySoon(0,suspectedFailure=true)
