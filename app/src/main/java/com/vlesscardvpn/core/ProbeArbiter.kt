@@ -23,7 +23,7 @@ object ProbeArbiter {
             while(true) {
                 if(!foreground && urgent.get()>0) {delay(20);continue}
                 mutex.lock()
-                if(!foreground && urgent.get()>0) {mutex.unlock();delay(1);continue}
+                if(!foreground && urgent.get()>0) {mutex.unlock();delay(20);continue}
                 if(registered) {urgent.decrementAndGet();registered=false}
                 state.update {it.copy(active=if(foreground) "foreground" else "background",foregroundWaiting=urgent.get().coerceAtLeast(0),lastWaitMs=(SystemClock.elapsedRealtime()-start).coerceAtLeast(0))}
                 try {return block()}
