@@ -1268,7 +1268,15 @@ class TunnelService : VpnService() {
                 if (com.vlesscardvpn.core.PhonePower.refresh(this@TunnelService).allowed) break
                 if (attempt == 4) return@launch
             }
-            WARM.take(com.vlesscardvpn.core.PhonePower.state.value.realParallel).forEach { h -> launch { runCatching { Tester.dnsViaSocks(auth.port, auth.user, auth.pass, h) } } }
+            val parallel = com.vlesscardvpn.core.PhonePower.state.value.realParallel.coerceIn(1, WARM.size)
+            WARM.take(parallel).forEach { h -> launch { runCatching { Tester.dnsViaSocks(auth.port, auth.user, auth.pass, h) } } }
+            // 1.2.206: the warm list tail runs as a second, throttled wave (2 at a time, 2s apart)
+            // instead of being dropped when the parallel cap is small, so the DNS cache covers
+            // more of the apps the user actually opens. Cancellation ends the tail with the job.
+            WARM.drop(parallel).chunked(2).forEach { wave ->
+                wave.forEach { h -> launch { runCatching { Tester.dnsViaSocks(auth.port, auth.user, auth.pass, h) } } }
+                delay(2_000)
+            }
         }
     }
 
