@@ -13,6 +13,8 @@ object SessionMeter {
     /** 96 замеров × 5 с ≈ 8 минут истории. */
     const val CAP = 96
     const val SAMPLE_MS = 5_000L
+    // 1.2.216: while the phone sleeps the meter ticks 30 s instead of 5 s — 6× fewer CPU wakeups.
+    const val SLEEP_SAMPLE_MS = 30_000L
 
     /** Скорость в байтах в секунду. */
     data class Sample(val down: Long, val up: Long)
@@ -29,7 +31,8 @@ object SessionMeter {
     @Synchronized fun reset() { lastRx = -1; lastTx = -1; lastAt = 0; _state.value = Snapshot(0, 0, emptyList()) }
 
     /** Абсолютные счётчики процесса (TrafficStats): дельта между замерами = скорость. */
-    @Synchronized fun sample(rx: Long, tx: Long, nowMs: Long): Snapshot {
+    /** record=false keeps the baselines fresh but appends no history point (the sleeping screen cannot see the graph). */
+    @Synchronized fun sample(rx: Long, tx: Long, nowMs: Long, record: Boolean = true): Snapshot {
         val dt = (nowMs - lastAt).coerceAtLeast(1)
         // 1.2.212: a gap far longer than the sampling cadence (doze, process freeze) is not a real
         // speed: its spread-out byte/seconds average would draw a false slow dip on the graph.
@@ -38,6 +41,7 @@ object SessionMeter {
         val down = if (lastRx < 0 || gap || rx < lastRx) 0L else speed(rx - lastRx, dt)
         val up = if (lastTx < 0 || gap || tx < lastTx) 0L else speed(tx - lastTx, dt)
         lastRx = rx; lastTx = tx; lastAt = nowMs
+        if (!record) return _state.value
         val s = Snapshot(down, up, (_state.value.history + Sample(down, up)).takeLast(CAP))
         _state.value = s
         return s

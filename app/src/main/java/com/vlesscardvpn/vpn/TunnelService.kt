@@ -470,15 +470,19 @@ class TunnelService : VpnService() {
             }
             // Live speed history: the service samples it even when no screen is open, so the
             // graph on the home screen is already filled when it is opened.
+            // 1.2.216: while the phone sleeps the tick stretches to 30 s and appends no history
+            // point (the sleeping screen cannot see the graph); on wake the 5 s cadence resumes.
             sessionMeterJob?.cancel()
             sessionMeterJob = scope.launch {
                 val uid = android.os.Process.myUid()
                 kotlinx.coroutines.delay(com.vlesscardvpn.core.SessionMeter.SAMPLE_MS)
                 while (true) {
+                    val sleeping = asleep()
                     runCatching { com.vlesscardvpn.core.SessionMeter.sample(
                         android.net.TrafficStats.getUidRxBytes(uid), android.net.TrafficStats.getUidTxBytes(uid),
-                        android.os.SystemClock.elapsedRealtime()) }
-                    kotlinx.coroutines.delay(com.vlesscardvpn.core.SessionMeter.SAMPLE_MS)
+                        android.os.SystemClock.elapsedRealtime(), !sleeping) }
+                    kotlinx.coroutines.delay(if (sleeping) com.vlesscardvpn.core.SessionMeter.SLEEP_SAMPLE_MS
+                        else com.vlesscardvpn.core.SessionMeter.SAMPLE_MS)
                 }
             }
         } catch (e: Throwable) {
