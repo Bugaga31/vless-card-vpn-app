@@ -1395,7 +1395,10 @@ class TunnelService : VpnService() {
                 // 1.2.223: during a call the HOLD poll stretches to 15 s — a call can last minutes, and
                 // 5 s wake-ups buy nothing here; the deferred apply happens within 15 s of the call end.
                 if (com.vlesscardvpn.core.SessionHold.active()) { com.vlesscardvpn.core.BackgroundOptimization.show(com.vlesscardvpn.core.BackgroundOptimization.Stage.HOLD); delay(15_000L); continue }
-                while (asleep() && Tunnel.status.value.state == Tunnel.State.CONNECTED) { com.vlesscardvpn.core.BackgroundOptimization.show(com.vlesscardvpn.core.BackgroundOptimization.Stage.POWER); delay(com.vlesscardvpn.core.BackgroundReservePolicy.RETRY_MS) } // no re-tests while the phone sleeps
+                // 1.2.237: the asleep wait stretches to 30 s — RETRY_MS (5 s) was a CPU wake every 5 s
+                // all night; no re-tests happen while the phone sleeps, so the longer wait only moves
+                // the first post-wake pass (up to 30 s after the screen returns). The awake path keeps 5 s.
+                while (asleep() && Tunnel.status.value.state == Tunnel.State.CONNECTED) { com.vlesscardvpn.core.BackgroundOptimization.show(com.vlesscardvpn.core.BackgroundOptimization.Stage.POWER); delay(30_000L) }
                 // Starting test cores/downloads is itself load, even when their resulting reconnect is deferred.
                 val startupRemaining = com.vlesscardvpn.core.MaintenanceReconnectPolicy.remaining(
                     android.os.SystemClock.elapsedRealtime(), connectedElapsed)
