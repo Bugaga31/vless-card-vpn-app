@@ -1952,7 +1952,13 @@ class TunnelService : VpnService() {
         val lastCapsTransports = java.util.concurrent.ConcurrentHashMap<String, String>()
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) = queueNetworkRefresh()
-            override fun onLost(network: Network) = queueNetworkRefresh()
+            override fun onLost(network: Network) {
+                // 1.2.199: a lost network's transports entry stays in the map forever (one entry per
+                // Wi-Fi/cellular cycle) and a stale entry would suppress a refresh if the same handle
+                // reappeared — drop it on loss, then queue the refresh as before.
+                lastCapsTransports.remove(network.toString())
+                queueNetworkRefresh()
+            }
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
                 val selected = Net.underlying(this@TunnelService)?.toString()
                 if (validationWake.observe(network.toString(), selected, caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)))
