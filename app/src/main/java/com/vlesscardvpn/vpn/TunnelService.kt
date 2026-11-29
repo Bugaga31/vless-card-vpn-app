@@ -1911,7 +1911,9 @@ class TunnelService : VpnService() {
                 if (!reachable) {
                     healStatus("Сеть подключена, но интернета у неё нет — жду; серверы не помечаю нерабочими")
                     waitedOffline=true
-                    delay(2000)
+                    // 1.2.224: while the phone sleeps there is no point polling a dead uplink every 2 s;
+                    // asleep the outage wait stretches to 10 s, awake it stays 2 s.
+                    delay(if (asleep()) 10_000L else 2000)
                     continue
                 }
                 if (waitedOffline) {
