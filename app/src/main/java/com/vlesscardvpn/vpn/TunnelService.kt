@@ -1245,16 +1245,21 @@ class TunnelService : VpnService() {
             delay(15000)
             var pending = false
             while (Tunnel.status.value.state == Tunnel.State.CONNECTED) {
-                val p = com.vlesscardvpn.core.PhonePower.refresh(this@TunnelService)
-                if (p.allowLight && !p.deferTraffic && !Actions.progress.value.running) {
-                    pending = runCatching { Store.busy { Actions.checkServiceRoutes() } }.getOrDefault(false) || pending
-                    if (pending && (!Store.state.value.settings.protectActiveTraffic || !userActive())) {
-                        pending = false
-                        scope.launch { lock.withLock { connect(soft = true, reason = SoftReason.SERVICE_ROUTES) } }
-                        break
+                // 1.2.218: while the phone sleeps this maintenance loop skips the pass entirely and waits
+                // 120 s (4× fewer wakeups for the battery); the awake pass and cadence are unchanged.
+                val sleeping = asleep()
+                if (!sleeping) {
+                    val p = com.vlesscardvpn.core.PhonePower.refresh(this@TunnelService)
+                    if (p.allowLight && !p.deferTraffic && !Actions.progress.value.running) {
+                        pending = runCatching { Store.busy { Actions.checkServiceRoutes() } }.getOrDefault(false) || pending
+                        if (pending && (!Store.state.value.settings.protectActiveTraffic || !userActive())) {
+                            pending = false
+                            scope.launch { lock.withLock { connect(soft = true, reason = SoftReason.SERVICE_ROUTES) } }
+                            break
+                        }
                     }
                 }
-                delay(30000)
+                delay(if (sleeping) 120_000L else 30_000L)
             }
         }
     }
