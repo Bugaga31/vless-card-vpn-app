@@ -263,7 +263,9 @@ object AppWatch {
                 if (sel.isNotEmpty()) {
                     say("Автопилот: эволюция масок — скрещиваю и проверяю мутантов рабочих масок в этой сети")
                     withContext(Dispatchers.Main) { Actions.findMasks(sel.take(3), perServer = 12) }
-                    delay(1000); while (Actions.progress.value.running) delay(1000)
+                    // 1.2.228: the evolve progress poll runs every 1 s awake; with the screen off it
+                    // stretches to 5 s so findMasks does not wake doze every second.
+                    delay(1000); while (Actions.progress.value.running) delay(if (appCtx?.let { interactive(it) } ?: true) 1000 else 5_000L)
                     Actions.progress.value.message.takeIf { it.isNotEmpty() }?.let { say("Эволюция: $it") }
                 }
             }
