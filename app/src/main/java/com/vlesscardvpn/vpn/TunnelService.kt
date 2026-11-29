@@ -1968,7 +1968,13 @@ class TunnelService : VpnService() {
                         if (tun != null && Tunnel.status.value.state == Tunnel.State.CONNECTED && core===sampledCore &&
                             Tunnel.socks==auth && physical==(Net.key(this@TunnelService) to Net.underlying(this@TunnelService)?.toString())) connect(soft = true, reason = SoftReason.AUTO_RESCUE)
                     }
-                    val awaitingVerification = Tunnel.status.value.check == "Проверяю интернет…"
+                    // 1.2.234: the old literal-string match saw only a still-pending check. A check that
+                    // completed between the reconnect and this read (checkOk set) made the recovery loop
+                    // treat a verified-good route as unconfirmed and keep scanning; now any CONNECTED status
+                    // whose check has not failed (pending or passed) ends the recovery loop.
+                    val stNow = Tunnel.status.value
+                    val awaitingVerification = stNow.state == Tunnel.State.CONNECTED &&
+                        (stNow.check == "Проверяю интернет…" || stNow.checkOk != false)
                     if (BuildConfig.DEBUG) Log.i("E2E", "recovery applied awaiting_verification=$awaitingVerification")
                     if (awaitingVerification) break
                 }
