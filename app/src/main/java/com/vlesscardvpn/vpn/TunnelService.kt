@@ -1901,7 +1901,9 @@ class TunnelService : VpnService() {
                 if (!Actions.online()) {
                     healStatus("Сеть недоступна — VPN оставляет трафик заблокированным и повторит поиск")
                     waitedOffline=true
-                    delay(com.vlesscardvpn.core.VpnRecoveryPolicy.RETRY_MS)
+                    // 1.2.231: while the phone sleeps there is no point re-checking a dead network every second;
+                    // asleep the offline wait stretches to 10 s, awake it stays 1 s.
+                    delay(if (asleep()) 10_000L else com.vlesscardvpn.core.VpnRecoveryPolicy.RETRY_MS)
                     continue
                 }
                 // 1.2.136: Android still reports INTERNET while the network itself is silent (lift, tunnel, an
