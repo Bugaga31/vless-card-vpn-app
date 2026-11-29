@@ -411,8 +411,14 @@ object XrayConfigBuilder {
             if (heavyOn) bals.put(JSONObject().put("tag", "heavy").put("selector", JSONArray(heavy.sorted().map { "$PROXY_PREFIX$it" }))
                 .put("strategy", strategy()).put("fallbackTag", "$PROXY_PREFIX${firstNonHeavy ?: 0}"))
             servicePools.filterValues { it.size > 1 }.forEach { (id, pool) ->
+                // 1.2.198 fix: the service pool's fallback no longer points back into the pool itself (its own
+                // first member): when every server of the pool died, service traffic fell back onto a dead
+                // server; it now lands on the first server OUTSIDE the pool, and a pool covering all servers
+                // keeps the old behavior (no outside server exists).
+                val poolSet = pool.toSet()
+                val outside = servers.indices.firstOrNull { it !in poolSet }
                 bals.put(JSONObject().put("tag", "service-$id").put("selector", JSONArray(pool.map { "$PROXY_PREFIX$it" }))
-                    .put("strategy", strategy()).put("fallbackTag", "$PROXY_PREFIX${pool.first()}"))
+                    .put("strategy", strategy()).put("fallbackTag", "$PROXY_PREFIX${outside ?: pool.first()}"))
             }
             routing.put("balancers", bals)
             val probe = settings.testUrl
