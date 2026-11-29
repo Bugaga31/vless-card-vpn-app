@@ -41,8 +41,10 @@ object Warmup {
      * Parallel (4 sockets at once): all first screens (YouTube, Discord, Telegram) are warm within
      * one handshake time, not after a long queue. Domains are already ordered most-wanted first.
      */
-    suspend fun warm(port: Int, domains: List<String>): Unit = withContext(kotlinx.coroutines.Dispatchers.IO) {
-        val sem = kotlinx.coroutines.sync.Semaphore(4)
+    suspend fun warm(port: Int, domains: List<String>, parallel: Int = 4): Unit = withContext(kotlinx.coroutines.Dispatchers.IO) {
+        // 1.2.207: the parallel cap comes from the caller (phone-power realParallel), so the
+        // TLS warm-up respects the same concurrency ceiling the DNS warm-up already obeys.
+        val sem = kotlinx.coroutines.sync.Semaphore(parallel.coerceIn(1, 4))
         domains.map { d -> launch { sem.withPermit { warmOne(port, d) } } }.forEach { it.join() }
     }
 

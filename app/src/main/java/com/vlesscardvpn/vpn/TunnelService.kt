@@ -461,7 +461,7 @@ class TunnelService : VpnService() {
                     if (attempt > 0) kotlinx.coroutines.delay(30_000L * attempt)
                     if (Tunnel.status.value.state != Tunnel.State.CONNECTED) return@launch
                     if (com.vlesscardvpn.core.PhonePower.refresh(this@TunnelService).allowed) {
-                        runCatching { com.vlesscardvpn.core.Warmup.warm(socks.port, com.vlesscardvpn.core.Warmup.plan(settings)) }
+                        runCatching { com.vlesscardvpn.core.Warmup.warm(socks.port, com.vlesscardvpn.core.Warmup.plan(settings), com.vlesscardvpn.core.PhonePower.state.value.realParallel) }
                         return@launch
                     }
                 }
