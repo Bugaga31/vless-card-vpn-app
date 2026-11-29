@@ -1398,7 +1398,7 @@ class TunnelService : VpnService() {
                 if (!busyNow) com.vlesscardvpn.core.BackgroundOptimization.show(com.vlesscardvpn.core.BackgroundOptimization.Stage.FINISHED)
                 calm = if (Actions.lastOptimizeSwitched) 0 else minOf(calm + 1, 3)
                 // sleep until the next pass, or wake early (45 s) when the network changes
-                val next = if (busyNow) com.vlesscardvpn.core.BackgroundReservePolicy.RETRY_MS else com.vlesscardvpn.core.BackgroundReservePolicy.next(currentSettings.mode == Mode.AUTO,calm)
+                val next = if (busyNow) com.vlesscardvpn.core.BackgroundReservePolicy.RETRY_MS else com.vlesscardvpn.core.BackgroundReservePolicy.next(currentSettings.mode == Mode.AUTO,calm,asleep())
                 if (kotlinx.coroutines.withTimeoutOrNull(next) { optKick.receive() } != null) { calm = 0; delay(5_000) }
             }
         }
