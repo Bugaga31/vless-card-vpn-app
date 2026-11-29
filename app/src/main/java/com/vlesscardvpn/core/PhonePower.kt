@@ -98,7 +98,11 @@ object PhonePower {
         val now = SystemClock.elapsedRealtime()
         val voiceCall = isVoiceCallActive(ctx)
         val generation = sensorInvalidations.get()
-        if (PhoneSamplingPolicy.due(now, sampledAt, generation != sampledGeneration || sample.voiceCall != voiceCall)) {
+        // 1.2.238: the sample cadence is asleep-aware — a dark screen (no voice call) re-samples the
+        // sensor cache every 60 s instead of every 10 s; isInteractive is a cheap binder read.
+        val awake = runCatching { (ctx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager).isInteractive }.getOrDefault(true)
+        if (PhoneSamplingPolicy.due(now, sampledAt, generation != sampledGeneration || sample.voiceCall != voiceCall,
+                cacheMs = if (awake || voiceCall) PhoneSamplingPolicy.CACHE_MS else PhoneSamplingPolicy.SLEEP_CACHE_MS)) {
             val pm = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
             val bm = ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
             val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
