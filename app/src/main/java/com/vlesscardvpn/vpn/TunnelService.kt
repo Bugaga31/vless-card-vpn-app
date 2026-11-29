@@ -464,6 +464,8 @@ class TunnelService : VpnService() {
                         runCatching { com.vlesscardvpn.core.Warmup.warm(socks.port, com.vlesscardvpn.core.Warmup.plan(settings), com.vlesscardvpn.core.PhonePower.state.value.realParallel) }
                         return@launch
                     }
+                    // 1.2.208: same standing-block shortcut as the DNS warm-up retry.
+                    if (com.vlesscardvpn.core.PhonePower.state.value.standingBlock) return@launch
                 }
             }
             // Live speed history: the service samples it even when no screen is open, so the
@@ -1266,6 +1268,9 @@ class TunnelService : VpnService() {
                 if (attempt > 0) delay(30_000L * attempt)
                 if (Tunnel.status.value.state != Tunnel.State.CONNECTED) return@launch
                 if (com.vlesscardvpn.core.PhonePower.refresh(this@TunnelService).allowed) break
+                // 1.2.208: a standing block (eco profile, charge-only while unplugged) will not
+                // lift by waiting — end the retries at once instead of burning 4 delayed wakeups.
+                if (com.vlesscardvpn.core.PhonePower.state.value.standingBlock) return@launch
                 if (attempt == 4) return@launch
             }
             val parallel = com.vlesscardvpn.core.PhonePower.state.value.realParallel.coerceIn(1, WARM.size)

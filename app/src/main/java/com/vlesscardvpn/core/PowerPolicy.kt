@@ -14,7 +14,10 @@ object PowerPolicy {
     data class Plan(val memory: Memory = Memory(), val allowed: Boolean = true,
         val reason: String = "Готов к фоновым улучшениям", val tcpParallel: Int = 96,
         val realParallel: Int = 10, val loopMs: Long = 3000, val healthyMs: Long = 20000, val allowLight: Boolean = true, val deferTraffic: Boolean = false, val screenInteractive: Boolean = true, val voiceCallActive: Boolean = false,
-        val foregroundTcpParallel: Int = 10, val foregroundRealParallel: Int = 10, val allowReserve: Boolean = false)
+        val foregroundTcpParallel: Int = 10, val foregroundRealParallel: Int = 10, val allowReserve: Boolean = false,
+        /** 1.2.208: the block is a user setting (eco profile, charge-only while unplugged), not a
+         * transient state — waiting minutes cannot lift it, so callers may skip bounded retries. */
+        val standingBlock: Boolean = false)
     fun evaluate(i: Input, o: Options, prev: Memory = Memory(), pauseUntil: Long = 0): Plan {
         val threshold = o.threshold.coerceIn(5, 50)
         val low = if (i.charging) false else if (i.battery !in 1..100) prev.low
@@ -64,7 +67,8 @@ object PowerPolicy {
             if (i.voiceCall || eco) 30000 else if (!i.screen && !chargeWork) 15000 else if (pressure) 5000 else 3000,
             if (i.voiceCall) 120000 else if (eco) 90000 else if (pressure) 45000 else 20000,
             allowLight, activeProtected, i.screen, i.voiceCall,
-            if (hot || i.lowMemory) 2 else if (!i.screen || i.saver || low || eco) 4 else 10, if (i.voiceCall) 1 else if (hot || i.lowMemory) 2 else if (!i.screen || i.saver || low || eco) 4 else 10, reserve)
+            if (hot || i.lowMemory) 2 else if (!i.screen || i.saver || low || eco) 4 else 10, if (i.voiceCall) 1 else if (hot || i.lowMemory) 2 else if (!i.screen || i.saver || low || eco) 4 else 10, reserve,
+            eco || (o.chargeOnly && !i.charging))
     }
     fun cap(requested: Int, limit: Int) = requested.coerceIn(1, limit.coerceAtLeast(1))
 }
