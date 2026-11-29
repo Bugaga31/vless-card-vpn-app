@@ -653,7 +653,10 @@ class TunnelService : VpnService() {
                 budgetMs = com.vlesscardvpn.core.FastVerifyPolicy.budget(routeAge), autoChecks=profile,user=auth.user,pass=auth.pass)
             // right after connecting the first packets may still be on their way (WireGuard/WARP handshake, a slow
             // mobile network): one calm second try before calling the route bad and starting a heal or a reconnect
-            if (!p.works) { delay(com.vlesscardvpn.core.FastVerifyPolicy.RETRY_MS); if (Tunnel.socks?.port == port) p = Tester.probeSocks(port, st.testUrl, big = false, youtube = Tunnel.ytViaDpi, telegram = checkServices, attempts = 1, budgetMs = 6500, autoChecks=profile,user=auth.user,pass=auth.pass) }
+            // 1.2.211: the second-chance probe re-checks the connection context (core, chain epoch, socks, network)
+            // like every other delayed probe in verifySoon — taken after a network handoff, it could otherwise
+            // be recorded as the verdict on the old route's servers.
+            if (!p.works) { delay(com.vlesscardvpn.core.FastVerifyPolicy.RETRY_MS); if (Tunnel.socks?.port == port && core === sampledCore && chainEpoch.get() == sampledChainEpoch && Net.key(this@TunnelService) == sampledNet && Net.underlying(this@TunnelService)?.toString() == sampledHandle) p = Tester.probeSocks(port, st.testUrl, big = false, youtube = Tunnel.ytViaDpi, telegram = checkServices, attempts = 1, budgetMs = 6500, autoChecks=profile,user=auth.user,pass=auth.pass) }
             if (p.works && checkServices && p.tgOk == false) {
                 delay(1500)
                 if (core !== sampledCore || Tunnel.socks != auth || Net.key(this@TunnelService) != sampledNet ||
