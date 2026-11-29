@@ -1176,12 +1176,18 @@ class TunnelService : VpnService() {
                 if (!ready) { Log.i("TOR", "control connection unavailable; rotator idle"); return@launch }
                 var lastMeasure = 0L
                 while (true) {
-                    delay(1_000L)
+                    // 1.2.220: while the phone sleeps the rotator's tick stretches to 15 s and skips its
+                    // per-second system refresh and self-heal pass (the control socket and measured exit
+                    // history survive doze; a wake resumes the 1 s cadence at once), so a sleeping phone
+                    // is not woken by this loop every second.
+                    val torAsleep = asleep()
+                    if (torAsleep) delay(15_000L) else delay(1_000L)
                     if (Tunnel.status.value.state != Tunnel.State.CONNECTED || !Store.state.value.settings.torRotation) break
                     val nowMs = android.os.SystemClock.elapsedRealtime()
                     val online = Net.underlying(this@TunnelService) != null
                     rotator.setOnline(online)
                     if (!online) continue
+                    if (torAsleep) continue
                     val power = com.vlesscardvpn.core.PhonePower.refresh(this@TunnelService)
                     // Metered/mobile is not an exclusion for this small, user-enabled control loop.
                     if (!power.allowLight) continue
