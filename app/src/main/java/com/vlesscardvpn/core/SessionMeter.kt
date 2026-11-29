@@ -31,8 +31,12 @@ object SessionMeter {
     /** Абсолютные счётчики процесса (TrafficStats): дельта между замерами = скорость. */
     @Synchronized fun sample(rx: Long, tx: Long, nowMs: Long): Snapshot {
         val dt = (nowMs - lastAt).coerceAtLeast(1)
-        val down = if (lastRx < 0 || rx < lastRx) 0L else speed(rx - lastRx, dt)
-        val up = if (lastTx < 0 || tx < lastTx) 0L else speed(tx - lastTx, dt)
+        // 1.2.212: a gap far longer than the sampling cadence (doze, process freeze) is not a real
+        // speed: its spread-out byte/seconds average would draw a false slow dip on the graph.
+        // Treat it as a re-baseline, the same way dropped counters are treated as zero.
+        val gap = dt > 3 * SAMPLE_MS
+        val down = if (lastRx < 0 || gap || rx < lastRx) 0L else speed(rx - lastRx, dt)
+        val up = if (lastTx < 0 || gap || tx < lastTx) 0L else speed(tx - lastTx, dt)
         lastRx = rx; lastTx = tx; lastAt = nowMs
         val s = Snapshot(down, up, (_state.value.history + Sample(down, up)).takeLast(CAP))
         _state.value = s
