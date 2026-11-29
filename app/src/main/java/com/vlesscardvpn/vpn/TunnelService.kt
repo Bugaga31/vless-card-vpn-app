@@ -1144,7 +1144,7 @@ class TunnelService : VpnService() {
                         } catch (_: Exception) {
                         } finally { control.close() }
                     }
-                    if (found == null) delay(500)
+                    if (found == null) delay(if (asleep()) 2_000L else 500) // 1.2.233: asleep the discovery wait polls 2 s instead of 500 ms (awake unchanged)
                 }
                 found
             }
