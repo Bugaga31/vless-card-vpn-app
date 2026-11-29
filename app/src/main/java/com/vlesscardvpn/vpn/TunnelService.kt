@@ -1278,7 +1278,11 @@ class TunnelService : VpnService() {
             // 1.2.206: the warm list tail runs as a second, throttled wave (2 at a time, 2s apart)
             // instead of being dropped when the parallel cap is small, so the DNS cache covers
             // more of the apps the user actually opens. Cancellation ends the tail with the job.
+            // 1.2.210: each wave re-checks the tunnel state first — the warm-up job outlives a
+            // tunnel drop (only teardown cancels it), so without this the tail kept firing DNS
+            // queries into a dead route for the rest of the tail (up to ~30s of wasted traffic).
             WARM.drop(parallel).chunked(2).forEach { wave ->
+                if (Tunnel.status.value.state != Tunnel.State.CONNECTED) return@launch
                 wave.forEach { h -> launch { runCatching { Tester.dnsViaSocks(auth.port, auth.user, auth.pass, h) } } }
                 delay(2_000)
             }
