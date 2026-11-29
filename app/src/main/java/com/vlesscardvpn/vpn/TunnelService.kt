@@ -1176,7 +1176,9 @@ class TunnelService : VpnService() {
             var lastReconnect = 0L
             try {
                 val ready = kotlinx.coroutines.withTimeoutOrNull(30_000L) {
-                    while (!rotator.connect()) delay(200)
+                    // 1.2.229: the control-connection retry polls every 200 ms awake; while the phone
+                    // sleeps it stretches to 1 s so the bootstrap wait does not wake doze 5x/s.
+                    while (!rotator.connect()) delay(if (asleep()) 1_000L else 200)
                     true
                 } == true
                 if (!ready) { Log.i("TOR", "control connection unavailable; rotator idle"); return@launch }
