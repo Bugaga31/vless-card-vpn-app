@@ -452,7 +452,20 @@ class TunnelService : VpnService() {
             scope.launch { kotlinx.coroutines.delay(250); runCatching { warmUp() } }
             // 1.2.203: the TLS warm-up now respects the phone-power gate the DNS warm already
             // obeys, so an eco/battery-saver phone no longer opens 14 extra handshakes.
-            scope.launch { kotlinx.coroutines.delay(250); runCatching { if (com.vlesscardvpn.core.PhonePower.refresh(this@TunnelService).allowed) com.vlesscardvpn.core.Warmup.warm(socks.port, com.vlesscardvpn.core.Warmup.plan(settings)) } }
+            scope.launch {
+                kotlinx.coroutines.delay(250)
+                // 1.2.205: the TLS warm-up gets the same bounded retry the DNS warm-up got in
+                // 1.2.204: a gate-blocked warm-up re-checks the phone-power gate (4 waits,
+                // 30s..120s) instead of staying cold; the tunnel dropping ends the retry.
+                for (attempt in 0..4) {
+                    if (attempt > 0) kotlinx.coroutines.delay(30_000L * attempt)
+                    if (Tunnel.status.value.state != Tunnel.State.CONNECTED) return@launch
+                    if (com.vlesscardvpn.core.PhonePower.refresh(this@TunnelService).allowed) {
+                        runCatching { com.vlesscardvpn.core.Warmup.warm(socks.port, com.vlesscardvpn.core.Warmup.plan(settings)) }
+                        return@launch
+                    }
+                }
+            }
             // Live speed history: the service samples it even when no screen is open, so the
             // graph on the home screen is already filled when it is opened.
             sessionMeterJob?.cancel()
