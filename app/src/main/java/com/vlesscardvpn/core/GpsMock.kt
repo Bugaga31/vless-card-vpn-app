@@ -55,6 +55,7 @@ object GpsMock {
         state.value = "GPS: ${Countries.title(iso)}"
         val rnd = java.util.Random()
         job = CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+            val pm = ctx.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
             while (isActive) {
                 PROVIDERS.forEach { p -> runCatching {
                     lm.setTestProviderLocation(p, Location(p).apply {
@@ -63,7 +64,10 @@ object GpsMock {
                         time = System.currentTimeMillis(); elapsedRealtimeNanos = android.os.SystemClock.elapsedRealtimeNanos()
                     })
                 } }
-                delay(1000)
+                // 1.2.235: while the screen is off (and quiet screen is on) the mock-location push
+                // stretches to 3 s; the 1 Hz CPU wake burned battery all night with no consumer of
+                // the fake fix awake to notice the extra staleness. Awake stays at 1 s.
+                delay(if (pm.isInteractive || !Store.state.value.settings.quietScreen) 1_000L else 3_000L)
             }
         }
     }
