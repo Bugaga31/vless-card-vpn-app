@@ -1226,8 +1226,12 @@ class TunnelService : VpnService() {
         if (coverJob?.isActive == true || !Store.state.value.settings.coverTraffic) return
         coverJob = scope.launch {
             while (true) {
-                delay(com.vlesscardvpn.core.Disguise.nextDelaySec() * 1000L)
+                // 1.2.217: a sleeping phone skips cover requests (a person asleep does not browse, so the
+                // quiet screen both looks more natural and burns no radio/CPU) and checks again 4× later.
+                val sleeping = asleep()
+                delay(com.vlesscardvpn.core.Disguise.nextDelaySec() * (if (sleeping) 4 else 1) * 1000L)
                 if (Tunnel.status.value.state != Tunnel.State.CONNECTED || !Store.state.value.settings.coverTraffic) break
+                if (sleeping) continue
                 if (com.vlesscardvpn.core.PhonePower.refresh(this@TunnelService).allowed) com.vlesscardvpn.core.Disguise.cover()
             }
         }
