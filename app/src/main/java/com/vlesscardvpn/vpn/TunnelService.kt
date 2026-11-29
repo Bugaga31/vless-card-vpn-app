@@ -450,7 +450,9 @@ class TunnelService : VpnService() {
             verifySoon(0)
             // Instant start: DNS and first TLS handshakes fire at once, in parallel — not after the verify.
             scope.launch { kotlinx.coroutines.delay(250); runCatching { warmUp() } }
-            scope.launch { kotlinx.coroutines.delay(250); runCatching { com.vlesscardvpn.core.Warmup.warm(socks.port, com.vlesscardvpn.core.Warmup.plan(settings)) } }
+            // 1.2.203: the TLS warm-up now respects the phone-power gate the DNS warm already
+            // obeys, so an eco/battery-saver phone no longer opens 14 extra handshakes.
+            scope.launch { kotlinx.coroutines.delay(250); runCatching { if (com.vlesscardvpn.core.PhonePower.refresh(this@TunnelService).allowed) com.vlesscardvpn.core.Warmup.warm(socks.port, com.vlesscardvpn.core.Warmup.plan(settings)) } }
             // Live speed history: the service samples it even when no screen is open, so the
             // graph on the home screen is already filled when it is opened.
             sessionMeterJob?.cancel()
