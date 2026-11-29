@@ -23,6 +23,9 @@ object SpeedBalance {
     fun strategy(speeds: List<Int>, latencies: List<Int>): JSONObject {
         return JSONObject().put("type","leastLoad").put("settings",JSONObject()
             .put("expected",1).put("maxRTT","4s").put("tolerance",0.0)
+            // 1.2.201: RTT baselines (same bands the manual leastLoad uses) keep the observatory's
+            // speed-aware selection stable: near-equal fast servers no longer flap on every tick.
+            .put("baselines",JSONArray().put("400ms").put("1s"))
             .put("costs",JSONArray(costs(speeds,latencies).mapIndexed { i,v ->
                 JSONObject().put("regexp",true).put("match","^proxy-$i$").put("value",v)
             })))
