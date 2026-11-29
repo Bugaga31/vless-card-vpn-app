@@ -403,7 +403,13 @@ object XrayConfigBuilder {
                 if (settings.balance == Balance.LEAST_LOAD) put("settings", JSONObject().put("expected", 3).put("maxRTT", "1500ms")
                     .put("tolerance", 0.3).put("baselines", JSONArray().put("400ms").put("1s")))
             }
-            val bals = arr(JSONObject().put("tag", "balancer").put("selector", arr(PROXY_PREFIX)).put("strategy", strategy()).put("fallbackTag", "${PROXY_PREFIX}0"))
+            // 1.2.200: with measured speeds on, the main balancer fallback points at the lowest-cost
+            // (fastest measured) server instead of a fixed proxy-0, so a selection miss lands on the
+            // best route this network kind actually measured; without speed data proxy-0 stays.
+            val fallbackIdx = if (speedAware)
+                com.vlesscardvpn.core.SpeedBalance.costs(downloadSpeeds, downloadLatencies).withIndex().minByOrNull { it.value }?.index ?: 0
+            else 0
+            val bals = arr(JSONObject().put("tag", "balancer").put("selector", arr(PROXY_PREFIX)).put("strategy", strategy()).put("fallbackTag", "$PROXY_PREFIX$fallbackIdx"))
             // 1.2.196 fix: the «heavy» fallback now points at the first NON-heavy server of the whole pool.
             // It used to point at the first heavy server itself, so when every fast server died the fallback
             // landed back on the dead pool and the video stalled; a dead fast server no longer stops the video.
