@@ -901,7 +901,8 @@ class TunnelService : VpnService() {
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     com.vlesscardvpn.core.TorExitStatus.publish(ticket,
                         if(Net.matches(this@TunnelService,observation)) result?.second else null)
-                    delay(60_000L)
+                    // 1.2.222: while the phone sleeps the exit-info monitor stretches to 5 min; the awake 60 s cadence is unchanged.
+                    delay(if (asleep()) 300_000L else 60_000L)
                 }
             } finally { com.vlesscardvpn.core.TorExitStatus.publish(ticket,null) }
         }
@@ -1147,7 +1148,8 @@ class TunnelService : VpnService() {
             if (!st.torRotation) {
                 // torRouting only: no rotator, but the SOCKS port must stay up for the whole session.
                 while (Tunnel.status.value.state == Tunnel.State.CONNECTED && Store.state.value.settings.torRouting) {
-                    delay(60_000L)
+                    // 1.2.222: the port-keeper's wake-ups stretch to 5 min while the phone sleeps; awake stays 60 s.
+                    delay(if (asleep()) 300_000L else 60_000L)
                     if (!com.vlesscardvpn.tor.TorCard.portUp()) {
                         runCatching { com.vlesscardvpn.tor.TorCard.stopEmbedded() }
                         val cur = Store.state.value.settings
