@@ -1713,10 +1713,15 @@ class TunnelService : VpnService() {
         scoutJob=scope.launch {
             var previous=TProxyService.stats();var windows=0
             while(isActive && Tunnel.status.value.state==Tunnel.State.CONNECTED) {
-                delay(1000)
+                // 1.2.214: a quiet screen slows this scout to a 4 s heartbeat instead of 1 s and pauses
+                // the detection (the optimize loop already pauses re-tests while the phone sleeps). The
+                // traffic baseline is re-synced on wake so the sleep gap can never count as a suspicious window.
+                val scoutDoze = asleep()
+                if (scoutDoze) delay(4000) else delay(1000)
                 try {
                 if(Store.state.value.settings.mode!=Mode.AUTO) break
                 if(healJob?.isActive==true || recoveryJob?.isActive==true) continue
+                if(scoutDoze) { previous=TProxyService.stats();windows=0;continue }
                 val current=TProxyService.stats();val old=previous;previous=current
                 val suspicious=old!=null && current!=null && old.size>=4 && current.size>=4 && current[1]-old[1]>=4096 && current[3]==old[3]
                 windows=if(suspicious) windows+1 else 0
