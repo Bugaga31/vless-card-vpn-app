@@ -1326,6 +1326,10 @@ class TunnelService : VpnService() {
             try {
                 while (current()) {
                     if (com.vlesscardvpn.core.SessionHold.active()) { delay(5000); continue }
+                    // 1.2.221: a maintenance reconnect while the phone sleeps is a tunnel rebuild nobody
+                    // is waiting for (wake signal, Xray restart, warm-up); hold the loop while asleep and
+                    // apply it promptly once the phone is awake again — the awake path is unchanged.
+                    if (asleep()) { delay(30_000L); continue }
                     val remaining = com.vlesscardvpn.core.MaintenanceReconnectPolicy.remaining(
                         android.os.SystemClock.elapsedRealtime(), connectedElapsed)
                     if (remaining > 0) { delay(remaining); continue }
