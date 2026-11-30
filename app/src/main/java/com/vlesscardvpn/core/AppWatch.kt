@@ -265,7 +265,10 @@ object AppWatch {
                     withContext(Dispatchers.Main) { Actions.findMasks(sel.take(3), perServer = 12) }
                     // 1.2.228: the evolve progress poll runs every 1 s awake; with the screen off it
                     // stretches to 5 s so findMasks does not wake doze every second.
-                    delay(1000); while (Actions.progress.value.running) delay(if (appCtx?.let { interactive(it) } ?: true) 1000 else 5_000L)
+                    // 1.2.257: the dark-screen poll stretches 5 s -> 30 s — the wait only reads job state
+                    // to report the final message, so a wake every 5 s bought nothing; on wake the 1 s
+                    // cadence resumes at once.
+                    delay(1000); while (Actions.progress.value.running) delay(if (appCtx?.let { interactive(it) } ?: true) 1000 else 30_000L)
                     Actions.progress.value.message.takeIf { it.isNotEmpty() }?.let { say("Эволюция: $it") }
                 }
             }
