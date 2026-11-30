@@ -1126,6 +1126,10 @@ class TunnelService : VpnService() {
                         while (true) {
                             val current = Store.state.value.settings
                             if (!current.torRotation && !current.torRouting && !current.torAll && !(current.mode==Mode.AUTO && current.autoChainSearch && current.torAuto)) break
+                            // 1.2.245: a sleeping phone skips the bridge-list refresh entirely and waits 60 min
+                            // (the 15-min refresh woke the radio and CPU four times an hour around the clock;
+                            // the lists are fetched on the first awake cycle after waking, so nothing is lost).
+                            if (asleep()) { delay(60 * 60_000L); continue }
                             com.vlesscardvpn.tor.TorBridgeUpdates.refresh(this@TunnelService)
                             delay(com.vlesscardvpn.tor.TorBridgeRefreshPolicy.RETRY_MS)
                         }
