@@ -1946,7 +1946,10 @@ class TunnelService : VpnService() {
                     waitedOffline=true
                     // 1.2.231: while the phone sleeps there is no point re-checking a dead network every second;
                     // asleep the offline wait stretches to 10 s, awake it stays 1 s.
-                    delay(if (asleep()) 10_000L else com.vlesscardvpn.core.VpnRecoveryPolicy.RETRY_MS)
+                    // 1.2.267: the asleep offline wait stretches 10 s -> 30 s — a dozing phone's network does not
+                    // come back under it, so every 10 s re-check only bought a CPU wake; on wake the first poll
+                    // settles it, the awake RETRY_MS cadence is unchanged.
+                    delay(if (asleep()) 30_000L else com.vlesscardvpn.core.VpnRecoveryPolicy.RETRY_MS)
                     continue
                 }
                 // 1.2.136: Android still reports INTERNET while the network itself is silent (lift, tunnel, an
@@ -1967,7 +1970,9 @@ class TunnelService : VpnService() {
                     waitedOffline=true
                     // 1.2.224: while the phone sleeps there is no point polling a dead uplink every 2 s;
                     // asleep the outage wait stretches to 10 s, awake it stays 2 s.
-                    delay(if (asleep()) 10_000L else 2000)
+                    // 1.2.267: the asleep outage wait stretches 10 s -> 30 s for the same reason — the dead
+                    // uplink does not heal under a sleeping phone; the awake 2 s cadence is unchanged.
+                    delay(if (asleep()) 30_000L else 2000)
                     continue
                 }
                 if (waitedOffline) {
