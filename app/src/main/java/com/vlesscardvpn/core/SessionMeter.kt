@@ -16,7 +16,10 @@ object SessionMeter {
     // 1.2.216: while the phone sleeps the meter ticks slower than 5 s — fewer CPU wakeups.
     // 1.2.242: the sleep tick goes 30 s -> 60 s (2 wakeups a minute down to 1); a sleep sample is
     // already past the gap threshold either way, so the wake re-baseline behaviour is unchanged.
-    const val SLEEP_SAMPLE_MS = 60_000L
+    // 1.2.262: the sleep tick goes 60 s -> 300 s — a sleeping sample appends no history point, so
+    // the tick exists only to keep the baselines fresh, and any sleep-long gap re-baselines on the
+    // first awake sample anyway: 1 CPU wake every 5 minutes buys the same graph as one a minute.
+    const val SLEEP_SAMPLE_MS = 300_000L
 
     /** Скорость в байтах в секунду. */
     data class Sample(val down: Long, val up: Long)
