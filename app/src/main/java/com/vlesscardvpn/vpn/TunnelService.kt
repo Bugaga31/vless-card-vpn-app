@@ -1317,6 +1317,10 @@ class TunnelService : VpnService() {
             for (attempt in 0..4) {
                 if (attempt > 0) delay(30_000L * attempt)
                 if (Tunnel.status.value.state != Tunnel.State.CONNECTED) return@launch
+                // 1.2.252: the waves hold while the phone sleeps (re-checked every 2 min, the full warm-up
+                // fires on wake), so a connect right before sleep no longer runs night-time DNS queries
+                // nobody is waiting for; the awake retry ladder is unchanged.
+                while (asleep()) delay(120_000L)
                 if (com.vlesscardvpn.core.PhonePower.refresh(this@TunnelService).allowed) break
                 // 1.2.208: a standing block (eco profile, charge-only while unplugged) will not
                 // lift by waiting — end the retries at once instead of burning 4 delayed wakeups.
