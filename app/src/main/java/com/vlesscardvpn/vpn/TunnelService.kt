@@ -1037,10 +1037,12 @@ class TunnelService : VpnService() {
         try {
             while (Tunnel.status.value.state == Tunnel.State.CONNECTED) {
                 val light = com.vlesscardvpn.core.PhonePower.refresh(this@TunnelService).allowLight
-                // 1.2.236: while the phone sleeps the bridge-health poll stretches to 60 s; the awake
+                // 1.2.236: while the phone sleeps the bridge-health poll stretches; the awake
                 // 10/30 s cadence is unchanged. The loss clock (LOST_MS 30 s) runs on real time, so a
                 // lost bridge still escalates after one stretched poll instead of waking the CPU every 10-30 s.
-                delay(if (asleep()) 60_000L else if (light) com.vlesscardvpn.tor.TorBridgeHealth.POLL_MS else com.vlesscardvpn.tor.TorBridgeHealth.IDLE_POLL_MS)
+                // 1.2.243: the sleep poll goes 60 s -> 120 s (1 CPU wakeup a minute down to 1 per 2 min);
+                // a dead tunnel is caught by the general recovery path either way, and the wake poll is unchanged.
+                delay(if (asleep()) 120_000L else if (light) com.vlesscardvpn.tor.TorBridgeHealth.POLL_MS else com.vlesscardvpn.tor.TorBridgeHealth.IDLE_POLL_MS)
                 if (Tunnel.status.value.state != Tunnel.State.CONNECTED || !com.vlesscardvpn.tor.TorCard.ownsRunningEmbedded()) return null
                 if (Store.state.value.settings.torBridge != bridge) return null
                 val c = control ?: reachable().also { control = it }
