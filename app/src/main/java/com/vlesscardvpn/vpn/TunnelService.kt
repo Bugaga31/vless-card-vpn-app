@@ -808,7 +808,12 @@ class TunnelService : VpnService() {
                 val settings=Store.state.value.settings
                 if(!com.vlesscardvpn.core.AutoChainLivePolicy.enabled(settings)) return@launch
                 if(com.vlesscardvpn.core.SessionHold.active()) {delay(5000);continue}
-                if(android.os.SystemClock.elapsedRealtime()<chainScanAfter || asleep() || com.vlesscardvpn.core.GameSession.active() ||
+                // 1.2.250: while the phone sleeps this scout skips the pass entirely anyway, so the sleep
+                // wait stretches 30 s -> 120 s (a CPU wake every 30 s all night bought nothing); the awake
+                // wait and cadence are unchanged, and on wake the next scan runs within the current wait.
+                val asleepNow = asleep()
+                if (asleepNow) {delay(120_000);continue}
+                if(android.os.SystemClock.elapsedRealtime()<chainScanAfter || com.vlesscardvpn.core.GameSession.active() ||
                     !com.vlesscardvpn.core.PhonePower.refresh(this@TunnelService).let {it.allowLight && !it.deferTraffic} ||
                     healJob?.isActive==true || Actions.deepPending) {delay(30_000);continue}
                 if(settings.protectActiveTraffic && userActive()) {delay(30_000);continue}
