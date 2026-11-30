@@ -56,7 +56,10 @@ class TorBridgeHealth(
         private const val UNSET = Long.MIN_VALUE
         /** Control-port poll after DONE: one loopback GETINFO pair. */
         const val POLL_MS = 10_000L
-        const val IDLE_POLL_MS = 30_000L
+        // 1.2.244: the awake-idle poll goes 30 s -> 60 s — half the loopback control exchanges when the
+        // screen is on but Tor carries no light traffic. Active traffic keeps the fast 10 s poll, and a
+        // dead tunnel is caught by the general recovery path either way.
+        const val IDLE_POLL_MS = 60_000L
         /** Tor rebuilds a dropped circuit by itself within seconds; only a longer loss is acted on. */
         const val LOST_MS = 30_000L
         const val KICK_WAIT_MS = 45_000L
