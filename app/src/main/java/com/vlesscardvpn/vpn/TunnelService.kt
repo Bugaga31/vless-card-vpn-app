@@ -1774,8 +1774,11 @@ class TunnelService : VpnService() {
                 // next cycle resumes detection within one heartbeat.
                 // 1.2.240: the sleep heartbeat goes 15 s -> 30 s (4 wakeups a minute down to 2); the baseline
                 // still re-syncs every cycle, so on wake the resumed window stays short.
+                // 1.2.249: the sleep heartbeat goes 30 s -> 60 s — detection is paused while the phone sleeps
+                // and the baseline re-syncs on the first awake cycle anyway, so a CPU wake every 30 s all
+                // night bought nothing; on wake detection resumes within one heartbeat.
                 val scoutDoze = asleep()
-                if (scoutDoze) delay(30_000L) else delay(1000)
+                if (scoutDoze) delay(60_000L) else delay(1000)
                 try {
                 if(Store.state.value.settings.mode!=Mode.AUTO) break
                 if(healJob?.isActive==true || recoveryJob?.isActive==true) continue
