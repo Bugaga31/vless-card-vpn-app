@@ -306,7 +306,10 @@ class DpiSet(private val context: Context) : AutoCloseable {
                 // 1.2.248: the asleep poll goes 10 s -> 60 s — a CPU wake every 10 s all night to read
                 // process liveness bought nothing while the phone sleeps; a dead engine is now revived
                 // within up to a minute instead of ten seconds, the awake path keeps 2 s.
-                delay(if (asleep()) 60_000L else 2000)
+                // 1.2.268: the asleep poll stretches 60 s -> 120 s — a crashed engine does not resurrect
+                // itself while the phone sleeps, so a liveness wake every minute read only its own no;
+                // revival now happens within up to two minutes asleep, the awake path keeps 2 s.
+                delay(if (asleep()) 120_000L else 2000)
                 onRuntimeChange?.invoke()
                 for (p in procs.toList()) if (!p.alive) {
                     // Invalidate observations before restarting, not after returning to green.
