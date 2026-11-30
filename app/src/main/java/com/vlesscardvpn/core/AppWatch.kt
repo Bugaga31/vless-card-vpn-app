@@ -319,7 +319,11 @@ object AppWatch {
                     // usage events only show an app when it opens: until another one opens, the last one is still on screen
                     if (st.autopilot && last.isNotEmpty() && interactive(app)) GUARDS[last]?.let { runCatching { guard(last, it, opened, reconnect) } }
                     if (st.autopilot) autopilot(reconnect, maintenanceReconnect, connectedAt)
-                    delay(plan.loopMs)
+                    // 1.2.254: with the screen off the watch loop waits 60 s instead of the plan's 15 s —
+                    // asleep the body does nothing interactive-only anyway (app aware, guards, GPS follow are
+                    // skipped dark), so a 15 s CPU wake all night bought nothing; the awake cadence is unchanged
+                    // and the first tick after screen-on still picks the opened app up within a minute.
+                    delay(if (interactive(app)) plan.loopMs else 60_000L)
                 }
             } finally { GpsMock.stop(app); status.value = "" }
         }
