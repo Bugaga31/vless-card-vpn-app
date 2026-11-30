@@ -1756,11 +1756,13 @@ class TunnelService : VpnService() {
                 // 1.2.214: a quiet screen slows this scout to a 4 s heartbeat instead of 1 s and pauses
                 // the detection (the optimize loop already pauses re-tests while the phone sleeps). The
                 // traffic baseline is re-synced on wake so the sleep gap can never count as a suspicious window.
-                // 1.2.219: while the phone sleeps the heartbeat stretches to 15 s (detection stays paused and
-                // the baseline re-syncs on wake anyway), so the loop wakes the CPU 4x less often; on wake the
+                // 1.2.219: while the phone sleeps the heartbeat stretches (detection stays paused and
+                // the baseline re-syncs on wake anyway), so the loop wakes the CPU far less often; on wake the
                 // next cycle resumes detection within one heartbeat.
+                // 1.2.240: the sleep heartbeat goes 15 s -> 30 s (4 wakeups a minute down to 2); the baseline
+                // still re-syncs every cycle, so on wake the resumed window stays short.
                 val scoutDoze = asleep()
-                if (scoutDoze) delay(15000) else delay(1000)
+                if (scoutDoze) delay(30_000L) else delay(1000)
                 try {
                 if(Store.state.value.settings.mode!=Mode.AUTO) break
                 if(healJob?.isActive==true || recoveryJob?.isActive==true) continue
