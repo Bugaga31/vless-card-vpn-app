@@ -472,8 +472,9 @@ class TunnelService : VpnService() {
             }
             // Live speed history: the service samples it even when no screen is open, so the
             // graph on the home screen is already filled when it is opened.
-            // 1.2.216: while the phone sleeps the tick stretches to 30 s and appends no history
+            // 1.2.216: while the phone sleeps the tick stretches and appends no history
             // point (the sleeping screen cannot see the graph); on wake the 5 s cadence resumes.
+            // 1.2.242: the sleep tick goes 30 s -> 60 s (2 wakeups a minute down to 1).
             sessionMeterJob?.cancel()
             sessionMeterJob = scope.launch {
                 val uid = android.os.Process.myUid()
