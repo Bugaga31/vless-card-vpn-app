@@ -601,7 +601,10 @@ class TunnelService : VpnService() {
                 delay(delayMs)
                 // 1.2.227: the quality-recheck wait polls every 1 s awake; asleep it stretches to 5 s so a
                 // long service check does not wake doze every second.
-                while (checkJob?.isActive==true && serviceCheckKey()==key && Tunnel.status.value.state==Tunnel.State.CONNECTED) delay(if (asleep()) 5_000L else 1000)
+                // 1.2.251: the asleep poll stretches 5 s -> 30 s — a CPU wake every 5 s all night for a
+                // wait that only re-reads job state bought nothing; on wake the recheck fires within one
+                // poll interval, the awake cadence keeps 1 s.
+                while (checkJob?.isActive==true && serviceCheckKey()==key && Tunnel.status.value.state==Tunnel.State.CONNECTED) delay(if (asleep()) 30_000L else 1000)
                 if (serviceCheckKey()==key && Tunnel.status.value.state==Tunnel.State.CONNECTED) {
                     qualityVerifyJob=null
                     verifySoon(0,suspectedFailure=true)
