@@ -270,7 +270,9 @@ class TunnelService : VpnService() {
                     if (android.os.SystemClock.elapsedRealtime() > deadline) error("Сети нет уже 10 минут: подключение отложено, нажмите «Подключить», когда интернет вернётся")
                     // 1.2.225: the no-network hold polls every 2 s awake; asleep it stretches to 10 s so a
                     // phone kept offline (airplane mode) does not wake doze every 2 seconds for 10 minutes.
-                    kotlinx.coroutines.delay(if (asleep()) 10_000L else 2000)
+                    // 1.2.253: the asleep poll stretches 10 s -> 60 s — up to 60 doze wakes per 10-min hold
+                    // bought nothing; asleep a minute-old "network returned" is fine, the awake poll stays 2 s.
+                    kotlinx.coroutines.delay(if (asleep()) 60_000L else 2000)
                 }
                 Tunnel.status.value = Tunnel.Status(Tunnel.State.CONNECTING, "Подключение…", check = "Сеть появилась: продолжаю подключение")
             }
