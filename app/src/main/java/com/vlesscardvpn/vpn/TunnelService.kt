@@ -1982,7 +1982,10 @@ class TunnelService : VpnService() {
 // 1.2.263: the asleep flap re-check stretches 5 s -> 30 s — re-reading an unchanged state every 5 s
                     // all night only buys CPU wakes; on wake the first poll settles it, the awake 500 ms cadence is unchanged.
                         // 1.2.232: a state flap re-check stretches to 5 s while the phone sleeps (awake stays at 500 ms).
-                    delay(if (asleep()) 5_000L else 500); continue
+                    // 1.2.266: this second flap re-check (after the offline wait) was missed by the 1.2.263 pass that
+                    // stretched the first one to 30 s: its comment already said 30 s but the delay still said 5 s;
+                    // asleep the socket and network state do not change under it, so 5 s woke the CPU for nothing.
+                    delay(if (asleep()) 30_000L else 500); continue
                     }
                     waitedOffline=false
                     if (answers && Tunnel.socks==current && Tunnel.status.value.state==Tunnel.State.CONNECTED) {
