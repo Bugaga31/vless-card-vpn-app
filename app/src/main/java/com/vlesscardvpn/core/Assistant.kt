@@ -278,7 +278,7 @@ object Assistant {
                 val host = cmd.removePrefix("!site ")
                 if (!quiet) post(Msg(true, "Проверь $host"))
                 Actions.checkSite(host)
-                scope.launch { delay(300); while (Actions.siteCheck.value.running) delay(300); Actions.siteCheck.value.let { r ->
+                scope.launch { delay(pollMs(app, 300)); while (Actions.siteCheck.value.running) delay(pollMs(app, 300)); Actions.siteCheck.value.let { r ->
                     post(Msg(false, r.verdict + if (r.details.isNotEmpty()) "\n" + r.details else ""))
                     // the fix is obvious (e.g. a Russian ticket site that refuses foreign addresses → always direct): apply it right away
                     if (r.suggest.isNotEmpty() && r.host.isNotEmpty()) {
@@ -355,7 +355,7 @@ object Assistant {
             }
             cmd == "!speed" -> {
                 post(Msg(true, "Измерь скорость")); Actions.speedTest()
-                scope.launch { delay(300); while (Actions.speed.value.running) delay(300); post(Msg(false, Actions.speed.value.text)) }
+                scope.launch { delay(pollMs(app, 300)); while (Actions.speed.value.running) delay(pollMs(app, 300)); post(Msg(false, Actions.speed.value.text)) }
             }
             cmd == "!masks" || cmd == "!test" -> {
                 if (Actions.progress.value.running) { post(Msg(false, "Сейчас уже идёт «${Actions.progress.value.title}» — дождитесь, и я покажу результат.")); return }
@@ -366,7 +366,7 @@ object Assistant {
                     post(Msg(true, "Подбери маскировку")); Actions.findMasks(list)
                 } else { post(Msg(true, "Проверь серверы")); Actions.testAll() }
                 post(Msg(false, "Запустил. Результат появится здесь (и на главном экране)."))
-                scope.launch { delay(500); while (Actions.progress.value.running) delay(500); post(Msg(false, Actions.progress.value.message.ifEmpty { "Готово." }, listOf(Btn("Что режут в моей сети?", "что режут")))) }
+                scope.launch { delay(pollMs(app, 500)); while (Actions.progress.value.running) delay(pollMs(app, 500)); post(Msg(false, Actions.progress.value.message.ifEmpty { "Готово." }, listOf(Btn("Что режут в моей сети?", "что режут")))) }
             }
             else -> send(app, cmd.removePrefix("!"))
         }
@@ -379,7 +379,12 @@ object Assistant {
         if (Actions.progress.value.running) { post(Msg(false, "Сейчас уже идёт «${Actions.progress.value.title}» — дождитесь, и я покажу результат.")); return }
         if (userText != null) post(Msg(true, userText))
         start()
-        scope.launch { delay(500); while (Actions.progress.value.running) delay(500); post(Msg(false, Actions.progress.value.message.ifEmpty { "Готово." })) }
+        scope.launch { delay(pollMs(app, 500)); while (Actions.progress.value.running) delay(pollMs(app, 500)); post(Msg(false, Actions.progress.value.message.ifEmpty { "Готово." })) }
     }
+
+    /** Chat progress polls pace at their awake cadence with the screen on; with the screen dark they wait 30 s instead (the result is only read when the screen is back, so the sub-second CPU wakes buy nothing). */
+    private fun pollMs(app: android.content.Context, awakeMs: Long): Long =
+        runCatching { (app.getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager).isInteractive }
+            .getOrDefault(true).let { if (it) awakeMs else 30_000L }
 
 }
