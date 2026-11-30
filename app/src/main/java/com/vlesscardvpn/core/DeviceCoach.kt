@@ -98,7 +98,7 @@ object DeviceCoach {
             scheduler.cancel(JOB); ctx.getSharedPreferences("phone_coach", 0).edit().putBoolean("background", false).apply(); return true
         }
         val ok = runCatching {
-            val job = JobInfo.Builder(JOB, ComponentName(ctx, DeviceCoachJob::class.java)).setPeriodic(15 * 60000L)
+            val job = JobInfo.Builder(JOB, ComponentName(ctx, DeviceCoachJob::class.java)).setPeriodic(30 * 60000L) // 1.2.239: 30-min background sampling halves JobScheduler wakeups; in-app cadence unchanged
             if (android.os.Build.VERSION.SDK_INT >= 26) job.setRequiresBatteryNotLow(true)
             scheduler.schedule(job.build()) == JobScheduler.RESULT_SUCCESS
         }.getOrDefault(false)
