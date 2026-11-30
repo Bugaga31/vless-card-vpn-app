@@ -1210,8 +1210,10 @@ class TunnelService : VpnService() {
                     // is not woken by this loop every second.
                     // 1.2.241: the sleep tick goes 15 s -> 30 s (4 wakeups a minute down to 2); the asleep
                     // tick only refreshes the online flag, rotation work still resumes on wake.
+                    // 1.2.256: the sleep tick goes 30 s -> 60 s (2 CPU wakeups a minute down to 1);
+                    // the awake 1 s cadence and wake-time rotation are untouched.
                     val torAsleep = asleep()
-                    if (torAsleep) delay(30_000L) else delay(1_000L)
+                    if (torAsleep) delay(60_000L) else delay(1_000L)
                     if (Tunnel.status.value.state != Tunnel.State.CONNECTED || !Store.state.value.settings.torRotation) break
                     val nowMs = android.os.SystemClock.elapsedRealtime()
                     val online = Net.underlying(this@TunnelService) != null
