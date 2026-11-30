@@ -67,7 +67,10 @@ object GpsMock {
                 // 1.2.235: while the screen is off (and quiet screen is on) the mock-location push
                 // stretches to 3 s; the 1 Hz CPU wake burned battery all night with no consumer of
                 // the fake fix awake to notice the extra staleness. Awake stays at 1 s.
-                delay(if (pm.isInteractive || !Store.state.value.settings.quietScreen) 1_000L else 3_000L)
+                // 1.2.260: the dark-screen push stretches again, 3 s -> 10 s - a CPU wake every 3 s all night
+                // still bought nothing: the fake provider serves the last injected fix, so the only effect of
+                // the tighter cadence was a 5x more frequent wake. Awake keeps 1 s.
+                delay(if (pm.isInteractive || !Store.state.value.settings.quietScreen) 1_000L else 10_000L)
             }
         }
     }
