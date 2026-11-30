@@ -1955,7 +1955,9 @@ class TunnelService : VpnService() {
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 if (!Net.matches(this@TunnelService, observedPath) || core !== observedCore || Tunnel.socks != observedSocks) {
                     // 1.2.232: a state flap re-check stretches to 5 s while the phone sleeps (awake stays at 500 ms).
-                    delay(if (asleep()) 5_000L else 500); continue
+// 1.2.263: the asleep flap re-check stretches 5 s -> 30 s — re-reading an unchanged state every 5 s
+                    // all night only buys CPU wakes; on wake the first poll settles it, the awake 500 ms cadence is unchanged.
+                    delay(if (asleep()) 30_000L else 500); continue
                 }
                 if (!reachable) {
                     healStatus("Сеть подключена, но интернета у неё нет — жду; серверы не помечаю нерабочими")
@@ -1974,6 +1976,8 @@ class TunnelService : VpnService() {
                         }
                     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrDefault(false)
                     if (!Net.matches(this@TunnelService, observedPath) || core !== observedCore || Tunnel.socks != observedSocks) {
+// 1.2.263: the asleep flap re-check stretches 5 s -> 30 s — re-reading an unchanged state every 5 s
+                    // all night only buys CPU wakes; on wake the first poll settles it, the awake 500 ms cadence is unchanged.
                         // 1.2.232: a state flap re-check stretches to 5 s while the phone sleeps (awake stays at 500 ms).
                     delay(if (asleep()) 5_000L else 500); continue
                     }
