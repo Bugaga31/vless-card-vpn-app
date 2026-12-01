@@ -455,11 +455,12 @@ class TunnelService : VpnService() {
             torLoop()
             verifySoon(0)
             // Instant start: DNS and first TLS handshakes fire at once, in parallel — not after the verify.
-            scope.launch { kotlinx.coroutines.delay(250); runCatching { warmUp() } }
+            scope.launch { runCatching { warmUp() } }
             // 1.2.203: the TLS warm-up now respects the phone-power gate the DNS warm already
             // obeys, so an eco/battery-saver phone no longer opens 14 extra handshakes.
             scope.launch {
-                kotlinx.coroutines.delay(250)
+                // 1.2.275: the warm-ups start at once instead of 250 ms after CONNECTED; the SOCKS
+                // core is already listening by then, so the handshakes go straight through.
                 // 1.2.205: the TLS warm-up gets the same bounded retry the DNS warm-up got in
                 // 1.2.204: a gate-blocked warm-up re-checks the phone-power gate (4 waits,
                 // 30s..120s) instead of staying cold; the tunnel dropping ends the retry.
