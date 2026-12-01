@@ -306,7 +306,10 @@ class TunnelService : VpnService() {
             // Auto already uses measured eligibility; do not extend its search budget.
             if (!automatic && selected.size > 1) {
                 val handle = Net.underlying(this)?.toString()
-                val hints = Tester.fastFilter(selected.take(16), budgetMs = 600)
+                // 1.2.286: the startup hint sweep widens 16 -> 20 candidates: the TCP wave is parallel
+                // (window from ProbeConcurrencyPolicy) and the shared 600 ms budget is unchanged, so a
+                // manual pool learns the real state of up to four more servers without starting slower.
+                val hints = Tester.fastFilter(selected.take(20), budgetMs = 600)
                 check(Net.key(this) == network && Net.underlying(this)?.toString() == handle) { "Network changed during pool startup" }
                 selected = com.vlesscardvpn.core.ManualPoolFilter.retain(selected, { it.id }, hints)
             }
