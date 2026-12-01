@@ -18,7 +18,10 @@ object FastVerifyPolicy {
     // 1.2.279: the calm second try after a failed first probe is 1000 ms (was 1500 ms), so on a
     // route that just went quiet the reconnect verdict lands ~0.5 s sooner; the fresh-route
     // window and the budgets themselves are untouched.
-    const val RETRY_MS = 1000L             // calm second try after a failed first probe
+    // 1.2.293: the calm second try tightens 1000 ms -> 800 ms, shaving another ~0.2 s off the
+    // reconnect verdict on a route that just went quiet; the fresh-route window, the budgets
+    // themselves and the fallback full-budget retry are untouched.
+    const val RETRY_MS = 800L              // calm second try after a failed first probe
 
     /** [ageMs] = time since the route's last successful check; null = unknown or a stale result. */
     fun budget(ageMs: Long?): Long = if (ageMs != null && ageMs in 0..RECENT_MS) FRESH_BUDGET_MS else FALLBACK_BUDGET_MS
