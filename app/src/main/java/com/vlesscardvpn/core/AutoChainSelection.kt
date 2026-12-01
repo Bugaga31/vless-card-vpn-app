@@ -14,7 +14,9 @@ object AutoChainSelection {
     // 1.2.298: the chain pool widens 8 -> 10 (the 1.2.290 sweep pattern): two more layouts get a
     // real trial inside the same TOTAL_MS deadline, which already cuts the sweep at MIN_START_MS.
     const val MAX_CANDIDATES = 10
-    const val MAX_PLANNING_INPUT = 32
+    // 1.2.301: the planning input widens 32 -> 48 chains: a bigger universe means the 10-candidate
+    // pool is likelier to contain a working layout early. Ordering only, no extra probes.
+    const val MAX_PLANNING_INPUT = 48
     const val TOTAL_MS = 15_000L
     const val PROBE_MS = 3_000L
     const val MIN_START_MS = 100L
