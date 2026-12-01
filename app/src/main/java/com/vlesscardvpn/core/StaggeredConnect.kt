@@ -19,12 +19,15 @@ object DualStackOrder {
         // 1.2.278: the candidate cap widens 4 -> 6: when the resolver's first choices are dead, the
         // 5th and 6th addresses get a real probe inside the same shared deadline instead of the
         // whole hint failing, so a connect over a half-dead DNS answer succeeds sooner.
-        return result.take(6)
+        // 1.2.283: the cap widens again 6 -> 8, so the 7th and 8th addresses get the same real
+        // probe when a big DNS answer is half dead; the socket cap, stagger, shared deadline and
+        // battery sleeps are untouched.
+        return result.take(8)
     }
 }
 
 /** A small Happy-Eyeballs-inspired TCP HINT, not full RFC8305 or authenticated VPN proof.
- * <=6 addresses (was 4), <=4 simultaneous sockets (1.2.281, was 3), 75ms stagger (1.2.282, was 100ms) and one shared deadline.
+ * <=8 addresses (1.2.283, was 6), <=4 simultaneous sockets (1.2.281, was 3), 75ms stagger (1.2.282, was 100ms) and one shared deadline.
  * 1.2.276: the stagger is 150ms (was 250ms) and the socket cap 3 (was 2), so the 3rd and
  * 4th candidates start 200ms and 400ms sooner and a full sweep ends sooner;
  * one shared deadline and the battery sleeps are untouched.
@@ -33,7 +36,8 @@ object DualStackOrder {
 object StaggeredConnect {
     suspend fun <T> hint(candidates:List<T>,budgetMs:Long,
         connect:suspend(T,Long)->Boolean?):Int = coroutineScope {
-        val list=candidates.take(6)
+        // 1.2.283: the probe list cap widens 6 -> 8 alongside the resolver cap above.
+        val list=candidates.take(8)
         if(list.isEmpty() || budgetMs<=0) return@coroutineScope -1
         val started=System.nanoTime();val budget=budgetMs.coerceAtMost(60000L)
         // 1.2.281: the socket cap widens 3 -> 4, so a 4th candidate probes alongside the first
