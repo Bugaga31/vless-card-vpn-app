@@ -24,7 +24,7 @@ object DualStackOrder {
 }
 
 /** A small Happy-Eyeballs-inspired TCP HINT, not full RFC8305 or authenticated VPN proof.
- * <=6 addresses (was 4), <=3 simultaneous sockets, 100ms stagger (1.2.280, was 150ms) and one shared deadline.
+ * <=6 addresses (was 4), <=4 simultaneous sockets (1.2.281, was 3), 100ms stagger (1.2.280, was 150ms) and one shared deadline.
  * 1.2.276: the stagger is 150ms (was 250ms) and the socket cap 3 (was 2), so the 3rd and
  * 4th candidates start 200ms and 400ms sooner and a full sweep ends sooner;
  * one shared deadline and the battery sleeps are untouched.
@@ -36,7 +36,10 @@ object StaggeredConnect {
         val list=candidates.take(6)
         if(list.isEmpty() || budgetMs<=0) return@coroutineScope -1
         val started=System.nanoTime();val budget=budgetMs.coerceAtMost(60000L)
-        val responses=Channel<Boolean?>(list.size);val sem=Semaphore(3)
+        // 1.2.281: the socket cap widens 3 -> 4, so a 4th candidate probes alongside the first
+        // three and a sweep over half-dead DNS answers concludes sooner; the stagger, shared
+        // deadline and battery sleeps are untouched.
+        val responses=Channel<Boolean?>(list.size);val sem=Semaphore(4)
         // 1.2.280: the stagger tightens again 150 ms -> 100 ms, so the 2nd..6th candidates start
         // sooner and a full sweep over half-dead DNS ends sooner; the socket cap, shared deadline
         // and battery sleeps are untouched.
