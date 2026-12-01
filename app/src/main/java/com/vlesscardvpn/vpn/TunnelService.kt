@@ -691,9 +691,12 @@ class TunnelService : VpnService() {
             }
             // 1.2.136: one failed sample of another selected service (a lost UDP voice train, one slow Discord or
             // YouTube answer) is measured once more on the same route before recovery switches servers.
+            // 1.2.294: the confirmation settle tightens 2000 -> 1500 ms (the 1.2.287 pattern): a failing
+            // service is confirmed or cleared half a second sooner, so a needed server switch or a false
+            // alarm releases earlier. The settle itself is kept; battery pauses and sleeps are untouched.
             if (profile != null && st.autoHeal && usedChain == null && !usedTorRoute &&
                 com.vlesscardvpn.core.RequiredServiceRecovery.needsConfirmation(profile, p)) {
-                delay(2000)
+                delay(1500)
                 if (core !== sampledCore || Tunnel.socks != auth || Net.key(this@TunnelService) != sampledNet ||
                     Net.underlying(this@TunnelService)?.toString() != sampledHandle) return@launch
                 val again = Tester.probeSocks(port, st.testUrl, big = false, youtube = Tunnel.ytViaDpi, telegram = checkServices, attempts = 1, budgetMs = 6500L, autoChecks=profile,user=auth.user,pass=auth.pass)
