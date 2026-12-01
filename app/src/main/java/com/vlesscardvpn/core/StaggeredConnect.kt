@@ -58,7 +58,11 @@ object StaggeredConnect {
             // sooner still (the 4 parallel sockets all fill by 150 ms instead of 225 ms and the
             // 8th candidate starts at 350 ms instead of 525 ms) and a sweep over half-dead DNS
             // concludes sooner; the socket cap, shared deadline and battery sleeps are untouched.
-            delay(i*50L)
+            // 1.2.289: the stagger tightens 50 ms -> 40 ms, so with the widened 5-socket cap the
+            // five parallel sockets all fill by 160 ms instead of 200 ms and the 8th candidate
+            // starts at 280 ms instead of 350 ms; a sweep over a half-dead DNS answer concludes
+            // sooner. The socket cap, shared deadline and battery sleeps are untouched.
+            delay(i*40L)
             val result=sem.withPermit {
                 val left=budget-(System.nanoTime()-started)/1000000L
                 if(left<=0) null else try {connect(target,left)}
