@@ -1172,7 +1172,11 @@ class TunnelService : VpnService() {
                         } catch (_: Exception) {
                         } finally { control.close() }
                     }
-                    if (found == null) delay(if (asleep()) 2_000L else 500) // 1.2.233: asleep the discovery wait polls 2 s instead of 500 ms (awake unchanged)
+                    // 1.2.233: asleep the discovery wait polls 2 s instead of 500 ms (awake unchanged).
+                    // 1.2.274: the asleep discovery wait stretches 2 s -> 10 s — the wait is bounded by a
+                    // 30 s timeout, so a sleeping phone is polled at most 3 times instead of 15; a new
+                    // daemon's cookie appears asynchronously and the first awake poll catches it anyway.
+                    if (found == null) delay(if (asleep()) 10_000L else 500)
                 }
                 found
             }
