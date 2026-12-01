@@ -1464,6 +1464,27 @@ object Actions {
         } finally { refresh?.cancel(); refresh?.join() }
     }
 
+    /** v2 linear rescue: a fresh foreground ping of the pool (no arbiter queue, no strategy ladder) and the
+     *  best-RTT survivor wins. Kept beside [autoRescue], which remains the deep fallback of the recovery loop. */
+    suspend fun linearRescue(failed: Collection<Server>, attempted: MutableSet<String> = mutableSetOf(), onStep: (String) -> Unit = {}): Int {
+        val now = System.currentTimeMillis()
+        val net = Net.key(app)
+        val bad = failed.mapTo(HashSet()) { it.id }
+        val st = Store.state.value
+        val pool = AutoEligibility.servicePool(
+            preferred(st, st.servers.filter { it.id !in bad && it.id !in attempted }),
+            { st.state(it) }, net, now)
+        if (pool.isEmpty()) { attempted.addAll(bad); return 0 }
+        onStep("свежий пинг пула (${pool.size} серверов)")
+        val fresh = runCatching { Tester.fastFilter(pool, budgetMs = 2500, foreground = true) }.getOrDefault(emptyMap())
+        val alive = pool.filter { (fresh[it.id] ?: 0) > 0 }.sortedBy { fresh[it.id] ?: Int.MAX_VALUE }
+        if (alive.isEmpty()) { attempted.addAll(pool.map { it.id }); return 0 }
+        onStep("живых ${alive.size}, лучший ${alive.first().address}")
+        val picked = selectBest(1, close = true, among = alive)
+        if (picked > 0) attempted.addAll(Store.state.value.selected.map { it.id })
+        return picked
+    }
+
     /** Recheck current routes separately, then bounded alternatives; no direct fallback or account login. */
     suspend fun repairTelegram(used: List<Server>, preferAlternative: Boolean = false): Int {
         val snapshot = Store.state.value

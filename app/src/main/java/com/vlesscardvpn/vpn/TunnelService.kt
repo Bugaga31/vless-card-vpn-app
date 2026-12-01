@@ -2034,10 +2034,17 @@ class TunnelService : VpnService() {
                     attempted.clear();identity=physical;resetAt=elapsed
                 }
                 val sampledCore=core;val auth=Tunnel.socks
-                val level = if (attempt == 0) 1 else 3
-                val found = try { recoveryCpuLease { Store.busy { Actions.autoRescue(usedServers, level, attempted=attempted, onStep={healStatus("Восстановление: $it")}, wave=attempt) } } }
+                // v2: reconnect goes through the same linear path as the first connect — a fresh foreground
+                // ping, best RTT wins, no arbiter queue and no strategy ladder (the slow-reconnect class).
+                // The old bounded rescue stays as the deep fallback after two linear misses. Nothing removed.
+                var found = try { recoveryCpuLease { Store.busy { Actions.linearRescue(usedServers, attempted=attempted, onStep={healStatus("Восстановление: $it")}) } } }
                     catch(e:kotlinx.coroutines.CancellationException) {throw e}
                     catch(e:Exception) {Log.w(TAG,"Auto recovery failed",e);0}
+                if (found <= 0 && attempt >= 2) {
+                    found = try { recoveryCpuLease { Store.busy { Actions.autoRescue(usedServers, 3, attempted=attempted, onStep={healStatus("Восстановление: $it")}, wave=attempt) } } }
+                        catch(e:kotlinx.coroutines.CancellationException) {throw e}
+                        catch(e:Exception) {Log.w(TAG,"Auto recovery (deep) failed",e);0}
+                }
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 if(physical!=(Net.key(this@TunnelService) to Net.underlying(this@TunnelService)?.toString()) ||
                     core!==sampledCore || Tunnel.socks!=auth) continue
