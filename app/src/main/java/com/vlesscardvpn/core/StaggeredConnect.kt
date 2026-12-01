@@ -16,21 +16,24 @@ object DualStackOrder {
         val (first,other)=unique.partition {(it.address.size==16)==(unique.first().address.size==16)}
         val result=mutableListOf<InetAddress>()
         for(i in 0 until maxOf(first.size,other.size)) {first.getOrNull(i)?.let(result::add);other.getOrNull(i)?.let(result::add)}
-        return result.take(4)
+        // 1.2.278: the candidate cap widens 4 -> 6: when the resolver's first choices are dead, the
+        // 5th and 6th addresses get a real probe inside the same shared deadline instead of the
+        // whole hint failing, so a connect over a half-dead DNS answer succeeds sooner.
+        return result.take(6)
     }
 }
 
 /** A small Happy-Eyeballs-inspired TCP HINT, not full RFC8305 or authenticated VPN proof.
- * <=4 addresses, <=3 simultaneous sockets, 150ms stagger and one shared deadline.
+ * <=6 addresses (was 4), <=3 simultaneous sockets, 150ms stagger and one shared deadline.
  * 1.2.276: the stagger is 150ms (was 250ms) and the socket cap 3 (was 2), so the 3rd and
- * 4th candidates start 200ms and 400ms sooner and a full 4-address sweep ends sooner;
+ * 4th candidates start 200ms and 400ms sooner and a full sweep ends sooner;
  * one shared deadline and the battery sleeps are untouched.
  * Return >0 elapsed ms, 0 only for definite failures of ALL addresses, -1 for unknown.
  */
 object StaggeredConnect {
     suspend fun <T> hint(candidates:List<T>,budgetMs:Long,
         connect:suspend(T,Long)->Boolean?):Int = coroutineScope {
-        val list=candidates.take(4)
+        val list=candidates.take(6)
         if(list.isEmpty() || budgetMs<=0) return@coroutineScope -1
         val started=System.nanoTime();val budget=budgetMs.coerceAtMost(60000L)
         val responses=Channel<Boolean?>(list.size);val sem=Semaphore(3)
