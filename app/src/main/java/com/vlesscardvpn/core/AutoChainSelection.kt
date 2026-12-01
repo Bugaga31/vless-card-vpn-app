@@ -11,7 +11,9 @@ import kotlinx.coroutines.CancellationException
  * from the presence of a Tor SOCKS port. No endpoint/credential rewriting here.
  */
 object AutoChainSelection {
-    const val MAX_CANDIDATES = 8
+    // 1.2.298: the chain pool widens 8 -> 10 (the 1.2.290 sweep pattern): two more layouts get a
+    // real trial inside the same TOTAL_MS deadline, which already cuts the sweep at MIN_START_MS.
+    const val MAX_CANDIDATES = 10
     const val MAX_PLANNING_INPUT = 32
     const val TOTAL_MS = 15_000L
     const val PROBE_MS = 3_000L
