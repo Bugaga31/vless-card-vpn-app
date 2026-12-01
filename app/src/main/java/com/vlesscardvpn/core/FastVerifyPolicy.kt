@@ -9,7 +9,10 @@ object FastVerifyPolicy {
     // 1.2.277: the fresh-route window widens 2 min -> 5 min: a reconnect or handoff seconds-to-minutes
     // after a good check takes the short first ping instead of the full budget, so the reconnect
     // verdict lands ~3 s sooner. The calm full-budget retry still covers a route that went bad.
-    const val RECENT_MS = 5 * 60_000L      // the server passed a full check within the last 5 minutes
+    // 1.2.285: the fresh-route window widens again 5 min -> 10 min, so a reconnect within ten
+    // minutes of a good check also takes the short first ping instead of the full budget and the
+    // verdict lands ~3 s sooner; the budgets themselves and the calm retry are untouched.
+    const val RECENT_MS = 10 * 60_000L     // the server passed a full check within the last 10 minutes
     const val FRESH_BUDGET_MS = 3500L      // first probe on a fresh route
     const val FALLBACK_BUDGET_MS = 6500L   // unknown or stale route: the old full budget
     // 1.2.279: the calm second try after a failed first probe is 1000 ms (was 1500 ms), so on a
