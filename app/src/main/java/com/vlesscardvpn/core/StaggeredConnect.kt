@@ -43,7 +43,10 @@ object StaggeredConnect {
         // 1.2.281: the socket cap widens 3 -> 4, so a 4th candidate probes alongside the first
         // three and a sweep over half-dead DNS answers concludes sooner; the stagger, shared
         // deadline and battery sleeps are untouched.
-        val responses=Channel<Boolean?>(list.size);val sem=Semaphore(4)
+        // 1.2.288: the socket cap widens 4 -> 5, so a 5th candidate probes alongside the first
+        // four and the second wave of a sweep over a big or half-dead DNS answer starts one slot
+        // sooner; the stagger, shared deadline and battery sleeps are untouched.
+        val responses=Channel<Boolean?>(list.size);val sem=Semaphore(5)
         // 1.2.280: the stagger tightens again 150 ms -> 100 ms, so the 2nd..6th candidates start
         // sooner and a full sweep over half-dead DNS ends sooner; the socket cap, shared deadline
         // and battery sleeps are untouched.
