@@ -22,12 +22,16 @@ object DualStackOrder {
         // 1.2.283: the cap widens again 6 -> 8, so the 7th and 8th addresses get the same real
         // probe when a big DNS answer is half dead; the socket cap, stagger, shared deadline and
         // battery sleeps are untouched.
-        return result.take(8)
+        // 1.2.290: the cap widens 8 -> 10, so the 9th and 10th addresses get the same real probe
+        // when a big DNS answer is half dead; with the 40 ms stagger the 10th candidate starts at
+        // 360 ms, inside the shared deadline, so the sweep ends no later than before. The socket
+        // cap, stagger, shared deadline and battery sleeps are untouched.
+        return result.take(10)
     }
 }
 
 /** A small Happy-Eyeballs-inspired TCP HINT, not full RFC8305 or authenticated VPN proof.
- * <=8 addresses (1.2.283, was 6), <=4 simultaneous sockets (1.2.281, was 3), 50ms stagger (1.2.284, was 75ms) and one shared deadline.
+ * <=10 addresses (1.2.290, was 8), <=5 simultaneous sockets (1.2.288, was 4), 40ms stagger (1.2.289, was 50ms) and one shared deadline.
  * 1.2.276: the stagger is 150ms (was 250ms) and the socket cap 3 (was 2), so the 3rd and
  * 4th candidates start 200ms and 400ms sooner and a full sweep ends sooner;
  * one shared deadline and the battery sleeps are untouched.
@@ -37,7 +41,11 @@ object StaggeredConnect {
     suspend fun <T> hint(candidates:List<T>,budgetMs:Long,
         connect:suspend(T,Long)->Boolean?):Int = coroutineScope {
         // 1.2.283: the probe list cap widens 6 -> 8 alongside the resolver cap above.
-        val list=candidates.take(8)
+        // 1.2.290: the probe list cap widens 8 -> 10 alongside the resolver cap above, so the
+        // 9th and 10th addresses get a real probe inside the same shared deadline when a big DNS
+        // answer is half dead; the socket cap, stagger, shared deadline and battery sleeps are
+        // untouched.
+        val list=candidates.take(10)
         if(list.isEmpty() || budgetMs<=0) return@coroutineScope -1
         val started=System.nanoTime();val budget=budgetMs.coerceAtMost(60000L)
         // 1.2.281: the socket cap widens 3 -> 4, so a 4th candidate probes alongside the first
