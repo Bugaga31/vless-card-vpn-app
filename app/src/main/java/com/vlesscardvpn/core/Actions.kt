@@ -1245,50 +1245,29 @@ object Actions {
     private val autoGeneration = AtomicInteger()
     fun autoConnect(onReady: () -> Unit) {
         val ticket = autoGeneration.incrementAndGet()
-        val expectedNetwork = java.util.concurrent.atomic.AtomicReference(Net.key(app) to Net.underlying(app)?.toString())
-        val ready = {
-            if (autoGeneration.get() == ticket) {
-                if (expectedNetwork.get() == (Net.key(app) to Net.underlying(app)?.toString())) onReady()
-                else {
-                    if (com.vlesscardvpn.BuildConfig.DEBUG) android.util.Log.i("E2E", "auto ready_blocked=network_changed")
-                    selectionNetworkChanged(); Unit
-                }
-            } else if (com.vlesscardvpn.BuildConfig.DEBUG) android.util.Log.i("E2E", "auto ready_blocked=cancelled")
-        }
+        val ready = { if (autoGeneration.get() == ticket) onReady() }
         runCatching { Report.prime(app); CloudSpeed.loadCached(app) }
         refreshPublicCloud(foreground = true)
         val st = Store.state.value
         val working = AutoEligibility.servicePool(preferred(st,st.servers.filter { st.state(it).works }),
             { st.state(it) }, Net.key(app), System.currentTimeMillis())
-        val busy = job
-        // Instant start: something worked before → connect now; the tunnel itself re-checks, heals and keeps searching.
-        if (working.isNotEmpty()) {
-            if (busy?.isActive == true && progress.value.title == "Фоновая подготовка") cancel()
-            val now = System.currentTimeMillis()
-            val net = Net.key(app)
-            recallNet(net)
-            // Results older than 30 min (or from another network) may be dead: a 2–4 s check of the 12 best first,
-            // otherwise the tunnel would connect to a dead server and lose much more time healing.
-            // a network we know (its servers worked here and were checked within 3 h): connect at once, the tunnel re-checks itself
-            val known = Store.state.value.let { s -> s.settings.netServers[net]?.let { ids -> s.servers.any { it.id in ids && s.state(it).works && now - s.state(it).checkedAt < 3 * 3600_000L } } } == true
-            val stale = !known && (working.isNotEmpty() && working.none { now - st.state(it).checkedAt < 30 * 60_000L } || st.settings.netServers[net] == null && working.isNotEmpty() && st.settings.netServers.isNotEmpty())
-            // Connection first; speed comparison belongs to the existing post-connect scheduler.
-            deepPending = true
-            if (!stale || job?.isActive == true) {
-                if (working.none { now - st.state(it).checkedAt < 6 * 3600_000L }) deepPending = true
-                if (selectBest(10, close = true, among = working) > 0) { ready(); return }
+        if (job?.isActive == true) cancel()
+        Tunnel.status.value = Tunnel.Status(Tunnel.State.CONNECTING, "Проверяю серверы…",
+            check = "Простой режим v2: свежий пинг пула и подключение к лучшему, без лишних стратегий")
+        job = scope.launch {
+            var ok = working
+            if (working.isNotEmpty()) {
+                val fresh = runCatching {
+                    Tester.fastFilter(working, budgetMs = 2500, foreground = true)
+                }.getOrDefault(emptyMap())
+                val alive = working.filter { (fresh[it.id] ?: 0) > 0 }
+                if (alive.isNotEmpty()) ok = alive.sortedBy { fresh[it.id] ?: Int.MAX_VALUE }
             }
-            // A cached primary can start while revalidation runs; do not distribute traffic over slow reserves.
-            // A changed set requires reconnecting the core; existing TCP sessions may restart.
-            if (selectBest(8, close = false, among = working) > 0) {
-                ready()
-                launch("Авто: быстрая проверка", queue = true) { preflight(ready, connected = true) }
-                return
-            }
+            if (autoGeneration.get() != ticket) return@launch
+            if (selectBest(1, close = true, among = ok) > 0) { ready(); return@launch }
+            if (autoGeneration.get() != ticket) return@launch
+            autoPrepare(ready) { }
         }
-        Tunnel.status.value = Tunnel.Status(Tunnel.State.CONNECTING, "Готовлю серверы…", check = "Проверяю HTTPS и Telegram MTProto; время зависит от сети и доступности серверов")
-        if (busy?.isActive == true) cancel()
-        autoPrepare(ready) { expectedNetwork.set(Net.key(app) to Net.underlying(app)?.toString()) }
     }
 
     /** «Подключение…» tapped again while Auto is still preparing: stop preparing. */
