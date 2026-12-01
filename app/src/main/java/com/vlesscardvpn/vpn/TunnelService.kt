@@ -823,7 +823,9 @@ class TunnelService : VpnService() {
     private fun autoChainScout() {
         if(chainJob?.isActive == true || !com.vlesscardvpn.core.AutoChainLivePolicy.enabled(Store.state.value.settings)) return
         chainJob=scope.launch(Dispatchers.IO) {
-            delay(2_000)
+            // 1.2.300: first alternative scan starts 1 s after connect (was 2 s): a mediocre first
+            // route gets measured and replaced sooner; probes stay isolated from the live tunnel.
+            delay(1_000)
             while(isActive && Tunnel.status.value.state == Tunnel.State.CONNECTED) {
                 val settings=Store.state.value.settings
                 if(!com.vlesscardvpn.core.AutoChainLivePolicy.enabled(settings)) return@launch
