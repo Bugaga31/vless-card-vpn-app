@@ -6,7 +6,10 @@ package com.vlesscardvpn.core
  * so this only cuts the waiting on routes that are almost certainly alive.
  */
 object FastVerifyPolicy {
-    const val RECENT_MS = 2 * 60_000L      // the server passed a full check within the last 2 minutes
+    // 1.2.277: the fresh-route window widens 2 min -> 5 min: a reconnect or handoff seconds-to-minutes
+    // after a good check takes the short first ping instead of the full budget, so the reconnect
+    // verdict lands ~3 s sooner. The calm full-budget retry still covers a route that went bad.
+    const val RECENT_MS = 5 * 60_000L      // the server passed a full check within the last 5 minutes
     const val FRESH_BUDGET_MS = 3500L      // first probe on a fresh route
     const val FALLBACK_BUDGET_MS = 6500L   // unknown or stale route: the old full budget
     const val RETRY_MS = 1500L             // calm second try after a failed first probe
