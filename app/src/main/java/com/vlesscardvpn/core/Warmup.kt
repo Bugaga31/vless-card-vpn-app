@@ -14,7 +14,10 @@ import kotlinx.coroutines.withContext
 object Warmup {
     /** Domains warmed through the tunnel (browser-side TLS via SOCKS; UDP stays untouched). */
     val VIDEO = listOf(
+        // 1.2.299: the real video edge host joins the TLS warm-up (the DNS warm list already
+        // carries it): its handshake is what the first video request waits on, not the redirector.
         "www.youtube.com", "i.ytimg.com", "redirector.googlevideo.com",
+        "rr1---sn-4g5e6nzz.googlevideo.com",
         "youtubei.googleapis.com", "play.google.com",
     )
     val SOCIAL = listOf(
