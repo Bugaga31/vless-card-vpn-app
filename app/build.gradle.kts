@@ -8,7 +8,8 @@ plugins {
 }
 
 // Build 111 = «1.2.0», 112 = 1.2.1, …; 101-110 = 1.1.0-1.1.9; up to 100 — 1.0.<n>. The workflow names the tag the same way.
-fun versionOf(n: Int) = if (n > 110) "1.2.${n - 111}" else if (n > 100) "1.1.${n - 101}" else "1.0.$n"
+// v2: build 500 = «2.0.0», 501 = 2.0.1, …; 111-499 keep the 1.x mapping for old tags.
+fun versionOf(n: Int) = if (n >= 500) "2.0.${n - 500}" else if (n > 110) "1.2.${n - 111}" else if (n > 100) "1.1.${n - 101}" else "1.0.$n"
 val releaseNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull() ?: 59
 val betaPreview = providers.gradleProperty("betaPreview").orNull == "true"
 // Release universal APK must run native x86 on CI, not translate Go/ARM system-register instructions.
