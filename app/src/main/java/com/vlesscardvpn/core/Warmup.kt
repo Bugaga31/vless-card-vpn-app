@@ -48,7 +48,11 @@ object Warmup {
         // phone, but this ceiling truncated it to 4, so 14 domains warmed in ~4 handshakes waves;
         // at 8 they finish in ~2 waves and the first screens are warm sooner. The phone-power
         // gate still decides whether the warm-up runs at all; only its width when it does changes.
-        val sem = kotlinx.coroutines.sync.Semaphore(parallel.coerceIn(1, 8))
+        // 1.2.295: the cap rises 8 -> 10 to match PhonePower's realParallel=10 ceiling, so on a
+        // healthy phone the 14 domains now finish in ONE wave instead of two (8+6) and the first
+        // screens are warm a whole handshake-time sooner. The gate and the phone-power decision
+        // are untouched; only the wave width when it does run changes.
+        val sem = kotlinx.coroutines.sync.Semaphore(parallel.coerceIn(1, 10))
         domains.map { d -> launch { sem.withPermit { warmOne(port, d) } } }.forEach { it.join() }
     }
 
