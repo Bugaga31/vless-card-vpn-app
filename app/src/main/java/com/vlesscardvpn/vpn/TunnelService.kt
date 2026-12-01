@@ -272,7 +272,9 @@ class TunnelService : VpnService() {
                     // phone kept offline (airplane mode) does not wake doze every 2 seconds for 10 minutes.
                     // 1.2.253: the asleep poll stretches 10 s -> 60 s — up to 60 doze wakes per 10-min hold
                     // bought nothing; asleep a minute-old "network returned" is fine, the awake poll stays 2 s.
-                    kotlinx.coroutines.delay(if (asleep()) 60_000L else 2000)
+                    // 1.2.271: the asleep poll stretches 60 s -> 120 s (1 CPU wakeup per 2 min down to 1 per 4 min
+                    // during a no-network hold); the awake poll stays 2 s and the hold deadline is unchanged.
+                    kotlinx.coroutines.delay(if (asleep()) 120_000L else 2000)
                 }
                 Tunnel.status.value = Tunnel.Status(Tunnel.State.CONNECTING, "Подключение…", check = "Сеть появилась: продолжаю подключение")
             }
