@@ -21,7 +21,10 @@ object DualStackOrder {
 }
 
 /** A small Happy-Eyeballs-inspired TCP HINT, not full RFC8305 or authenticated VPN proof.
- * <=4 addresses, <=2 simultaneous sockets, 250ms stagger and one shared deadline.
+ * <=4 addresses, <=3 simultaneous sockets, 150ms stagger and one shared deadline.
+ * 1.2.276: the stagger is 150ms (was 250ms) and the socket cap 3 (was 2), so the 3rd and
+ * 4th candidates start 200ms and 400ms sooner and a full 4-address sweep ends sooner;
+ * one shared deadline and the battery sleeps are untouched.
  * Return >0 elapsed ms, 0 only for definite failures of ALL addresses, -1 for unknown.
  */
 object StaggeredConnect {
@@ -30,9 +33,9 @@ object StaggeredConnect {
         val list=candidates.take(4)
         if(list.isEmpty() || budgetMs<=0) return@coroutineScope -1
         val started=System.nanoTime();val budget=budgetMs.coerceAtMost(60000L)
-        val responses=Channel<Boolean?>(list.size);val sem=Semaphore(2)
+        val responses=Channel<Boolean?>(list.size);val sem=Semaphore(3)
         val jobs=list.mapIndexed {i,target->launch {
-            delay(i*250L)
+            delay(i*150L)
             val result=sem.withPermit {
                 val left=budget-(System.nanoTime()-started)/1000000L
                 if(left<=0) null else try {connect(target,left)}
