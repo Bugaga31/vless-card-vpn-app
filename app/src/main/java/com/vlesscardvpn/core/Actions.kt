@@ -699,7 +699,9 @@ object Actions {
                     adoptedMasks++
                     MaskSamplePolicy.adopt(current,net,b.first.id,System.currentTimeMillis(),b.second,
                         telegramSampled=b.second.tgOk!=null,youtubeSampled=b.second.ytOk!=null,trustedSpeed=false)
-                        .copy(goodMasks=good[s.id].orEmpty().sortedBy{it.second}.map{it.first.id}.filter{it!=b.first.id}.take(8))
+                        // 1.2.312: goodMasks remembered per server widen 8 -> 10, so a reconnect
+                        // carries two more proven-good masks into the first try order.
+                        .copy(goodMasks=good[s.id].orEmpty().sortedBy{it.second}.map{it.first.id}.filter{it!=b.first.id}.take(10))
                 }
             }
         }
