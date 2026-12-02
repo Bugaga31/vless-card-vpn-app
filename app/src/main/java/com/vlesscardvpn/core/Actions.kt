@@ -918,7 +918,7 @@ object Actions {
         // 1.2.304: the cloud slice widens 16 -> 20: the 1.2.301 planning pool (48 inputs) now has
         // more fresh cloud material, so a working route is found sooner on cold start.
         val cloud = (CloudSpeed.pick(available,emptyList(),n=4) + affinity.take(4) + CloudControl.ranked(available,8)).distinctBy { it.id }.take(20)
-        val wave = PublicCloudQueue.merge(available.sortedBy { st.state(it).checkedAt },cloud,available,BackgroundReservePolicy.candidates(plan),slots=8)
+        val wave = PublicCloudQueue.merge(available.sortedBy { st.state(it).checkedAt },cloud,available,BackgroundReservePolicy.candidates(plan),slots=10)
         reserveStatus.value = "Фон: TCP-волна ${wave.size} из ${available.size} резервных кандидатов"
         val states = StateBatch(); val alive = java.util.concurrent.ConcurrentHashMap<String, Int>()
         Tester.tcp(wave, parallel = 32, timeoutMs = 1500) { s, ms ->
@@ -928,7 +928,7 @@ object Actions {
         states.flush()
         if (!BackgroundReservePolicy.mayProbe(Store.state.value.settings.mode == Mode.AUTO,PhonePower.refresh(app))) return
         val reachable = wave.filter { (alive[it.id] ?: 0) > 0 }
-        val test = PublicCloudQueue.merge(reachable.sortedBy { alive[it.id] },cloud,reachable,BackgroundReservePolicy.candidates(plan),slots=8)
+        val test = PublicCloudQueue.merge(reachable.sortedBy { alive[it.id] },cloud,reachable,BackgroundReservePolicy.candidates(plan),slots=10)
         var checked = 0
         val prev = progress.value
         try {
@@ -1617,7 +1617,7 @@ object Actions {
         val eligible = preferred(st,st.servers).filter { !probeMemory.cooling(net,it.id,st.state(it).maskFor(net),stamp) }
         val affinity = SourceAffinity.order(eligible,st.servers,{st.state(it)},net,stamp) { CloudControl.sources(it) }
         val cloud = (CloudSpeed.pick(eligible,emptyList(),n=4) + affinity.take(4) + CloudControl.ranked(eligible,8)).distinctBy { it.id }.take(20)
-        val cand = PublicCloudQueue.merge(local,cloud,(local+eligible).distinctBy { it.id },24,slots=8)
+        val cand = PublicCloudQueue.merge(local,cloud,(local+eligible).distinctBy { it.id },24,slots=10)
         CloudSpeed.status.value = "Облако: ${CloudControl.count()} конфигураций; каталог ${eligible.size}; очередь волны ${cand.size}, остальные проверяются в фоне"
         // Check the first bounded wave; continue if fewer than eight routes passed.
         val passed = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
