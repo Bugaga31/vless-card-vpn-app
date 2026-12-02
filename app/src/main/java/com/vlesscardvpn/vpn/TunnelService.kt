@@ -911,7 +911,10 @@ class TunnelService : VpnService() {
                     }}
                     return@launch
                 }
-                delay(120_000)
+                // 1.2.302: a futile scan re-tries in 60 s instead of 120 s while the phone is awake:
+                // a mediocre route gets its next chance sooner. Passes stay budgeted and gated by
+                // phone-power (allowLight/deferTraffic) and the asleep stretch above is untouched.
+                delay(60_000)
             }
         }
     }
