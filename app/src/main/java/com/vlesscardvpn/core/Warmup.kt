@@ -36,7 +36,9 @@ object Warmup {
         val social = setOf("discord", "telegram", "instagram")
         if (settings.services.isEmpty() || settings.services.intersect(social).isNotEmpty()) list += SOCIAL
         list += GENERAL
-        return list.distinct().filter { d -> d.split(".").size >= 2 && d.length <= 253 }.take(14)
+        // 1.2.306: the warm list widens 14 -> 16: two more domains get their DNS+TLS warmed inside
+        // the same parallel budget, so first screens on cold start stay fast as the queue grows.
+        return list.distinct().filter { d -> d.split(".").size >= 2 && d.length <= 253 }.take(16)
     }
 
     /**
