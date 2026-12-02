@@ -684,7 +684,10 @@ class TunnelService : VpnService() {
                 // 1.2.287: the Telegram re-probe wait tightens 1500 -> 1000 ms: a lost UDP voice train is
                 // confirmed or cleared half a second sooner, so a false service alarm releases faster.
                 // The awake 1 s settle is kept; asleep stretch-polls and battery pauses are untouched.
-                delay(1000)
+                // 1.2.314: the same wait tightens 1000 -> 800 ms, shaving another ~200 ms off the
+                // Telegram confirmation on a route that just came up; the awake settle pattern and
+                // the asleep stretch-polls and battery pauses are untouched.
+                delay(800)
                 if (core !== sampledCore || Tunnel.socks != auth || Net.key(this@TunnelService) != sampledNet ||
                     Net.underlying(this@TunnelService)?.toString() != sampledHandle) return@launch
                 p = Tester.probeSocks(port, st.testUrl, big = false, youtube = Tunnel.ytViaDpi, telegram = checkServices, attempts = 1, budgetMs = 6500L, autoChecks=profile,user=auth.user,pass=auth.pass)
