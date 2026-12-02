@@ -1375,6 +1375,9 @@ class TunnelService : VpnService() {
             // 1.2.210: each wave re-checks the tunnel state first — the warm-up job outlives a
             // tunnel drop (only teardown cancels it), so without this the tail kept firing DNS
             // queries into a dead route for the rest of the tail (up to ~30s of wasted traffic).
+            // 1.2.315: the wave spacing tightens again 1 s -> 500 ms, so the tail's last
+            // wave lands ~0.5-1 s sooner and the DNS cache covers the warm list earlier;
+            // pacing stays (one small wave at a time, still not a burst).
             // 1.2.296: the tail waves widen 2 -> 4 and their spacing tightens 2 s -> 1 s.
             // On a healthy phone (realParallel=10) only ~4-6 hosts fall into the tail, so the
             // old 2-at-a-time pacing spent up to 3 waves x 2 s = ~6 s before the DNS cache
@@ -1384,7 +1387,7 @@ class TunnelService : VpnService() {
             WARM.drop(parallel).chunked(4).forEach { wave ->
                 if (Tunnel.status.value.state != Tunnel.State.CONNECTED) return@launch
                 wave.forEach { h -> launch { runCatching { Tester.dnsViaSocks(auth.port, auth.user, auth.pass, h) } } }
-                delay(1_000)
+                delay(500)
             }
         }
     }
