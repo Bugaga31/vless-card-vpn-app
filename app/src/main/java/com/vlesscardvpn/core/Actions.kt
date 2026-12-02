@@ -915,7 +915,9 @@ object Actions {
         val st = Store.state.value
         val available = preferred(st,st.servers.filter { !st.state(it).selected })
         val affinity = SourceAffinity.order(available,st.servers,{st.state(it)},Net.key(app),System.currentTimeMillis()) { CloudControl.sources(it) }
-        val cloud = (CloudSpeed.pick(available,emptyList(),n=4) + affinity.take(4) + CloudControl.ranked(available,8)).distinctBy { it.id }.take(16)
+        // 1.2.304: the cloud slice widens 16 -> 20: the 1.2.301 planning pool (48 inputs) now has
+        // more fresh cloud material, so a working route is found sooner on cold start.
+        val cloud = (CloudSpeed.pick(available,emptyList(),n=4) + affinity.take(4) + CloudControl.ranked(available,8)).distinctBy { it.id }.take(20)
         val wave = PublicCloudQueue.merge(available.sortedBy { st.state(it).checkedAt },cloud,available,BackgroundReservePolicy.candidates(plan),slots=8)
         reserveStatus.value = "Фон: TCP-волна ${wave.size} из ${available.size} резервных кандидатов"
         val states = StateBatch(); val alive = java.util.concurrent.ConcurrentHashMap<String, Int>()
