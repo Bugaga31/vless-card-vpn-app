@@ -1090,7 +1090,8 @@ object Actions {
         if (com.vlesscardvpn.BuildConfig.DEBUG) android.util.Log.i("E2E", "optimize sampled candidates=${cand.size} working=${best.size} selected_working=${selOk.size} deep=$deepPending")
         if (best.isEmpty()) {
             if (com.vlesscardvpn.BuildConfig.DEBUG) android.util.Log.i("E2E", "optimize repair=all_unproven")
-            val alive = now.servers.filter { now.state(it).tcpMs > 0 }.sortedBy { now.state(it).tcpMs }.take(8)
+            // 1.2.310: repair sweep probes the 10 fastest-alive endpoints instead of 8, so recovery after an all-dead pass tries more already-known candidates
+            val alive = now.servers.filter { now.state(it).tcpMs > 0 }.sortedBy { now.state(it).tcpMs }.take(10)
             if (alive.isNotEmpty()) doFindMasks(alive, 24)
             if (!sameNetwork()) return outcome(false,"context_or_policy")
             val after = Store.state.value
