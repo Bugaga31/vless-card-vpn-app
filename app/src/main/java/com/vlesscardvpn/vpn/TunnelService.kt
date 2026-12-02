@@ -61,8 +61,11 @@ class TunnelService : VpnService() {
         const val ACTION_REPAIR_TELEGRAM = "com.vlesscardvpn.REPAIR_TELEGRAM"
         const val ACTION_PAUSE = "com.vlesscardvpn.PAUSE"
         const val PAUSE_MS = 5 * 60_000L
+        // 1.2.321: список прогрева дополнен vk.com, api.vk.com, yandex.ru, gemini.google.com —
+        // кэш DNS раньше покрывает то, что пользователь открывает первым (хвост догоняет волнами 4/500 мс).
         val WARM = listOf("www.youtube.com", "i.ytimg.com", "yt3.ggpht.com", "rr1---sn-4g5e6nzz.googlevideo.com", "www.google.com",
-            "play.googleapis.com", "web.telegram.org", "www.instagram.com", "scontent.cdninstagram.com", "discord.com", "chatgpt.com", "x.com")
+            "play.googleapis.com", "web.telegram.org", "www.instagram.com", "scontent.cdninstagram.com", "discord.com", "chatgpt.com", "x.com",
+            "vk.com", "api.vk.com", "yandex.ru", "gemini.google.com")
         /** Compatibility ceiling; actual MTU is selected per underlying network. */
         const val TURBO_MTU = 1400
         private const val CHANNEL = "vpn"
