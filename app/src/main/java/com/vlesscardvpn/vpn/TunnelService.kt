@@ -820,7 +820,7 @@ class TunnelService : VpnService() {
                 // 1.2.318: the settle is 3 s -> 2.5 s (the 1.2.316 pattern): a healthy-but-slow fresh Xray
                 // still gets its moment, the recovery verdict lands ~0.5 s sooner.
                 delay(2500)
-                if (Tester.probeSocks(port, st.testUrl, big = false, youtube = false, attempts = 2).realMs > 0) { lastSoft = false; verifySoon(0); return@launch }
+                if (Tester.probeSocks(port, st.testUrl, big = false, youtube = false, attempts = 2, budgetMs = 6500).realMs > 0) { lastSoft = false; verifySoon(0); return@launch }
                 if (!Actions.online()) { heal(); return@launch }
                 // after an internal reconnect (network change, switching servers) the internet didn't come back: do what the
                 // big button does (stop + start, the TUN rebuilt) before the longer healing — once per network change
