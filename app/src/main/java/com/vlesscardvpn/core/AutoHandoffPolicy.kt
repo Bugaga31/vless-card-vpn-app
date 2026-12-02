@@ -11,7 +11,10 @@ object AutoHandoffPolicy {
     const val PROBE_WINDOW_MS = 7000L
     /** One isolated attempt must fit inside the window, leaving the rest of [TOTAL_MS] for selection. */
     const val PROBE_BUDGET_MS = 6500L
-    const val MAX_CANDIDATES = 8
+    // 1.2.308: the handoff candidate pool widens 8 -> 10: when the current server dies,
+    // two more distinct endpoints are tried in the same parallel pass, so reconnect
+    // finds a working server sooner.
+    const val MAX_CANDIDATES = 10
     /** The whole bounded wave at once: a slow head of the queue can no longer hide a working route behind it. */
     const val PARALLEL = MAX_CANDIDATES
     /** Exact-network remembered routes get first probe slots, never automatic success. */
