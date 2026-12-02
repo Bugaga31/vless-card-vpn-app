@@ -16,9 +16,11 @@ object AutoChainSelection {
     // 1.2.303: 10 -> 12, the same pattern once more: two more layouts get a real trial inside the
     // same budget; probe cost per chain is unchanged.
     const val MAX_CANDIDATES = 12
-    // 1.2.301: the planning input widens 32 -> 48 chains: a bigger universe means the 10-candidate
+    // 1.2.301: the planning input widens 32 -> 48 chains: a bigger universe means the candidate
     // pool is likelier to contain a working layout early. Ordering only, no extra probes.
-    const val MAX_PLANNING_INPUT = 48
+    // 1.2.305: 48 -> 64, the same pattern once more; planning is local ordering, so the cost stays
+    // nil and only the candidate universe grows.
+    const val MAX_PLANNING_INPUT = 64
     const val TOTAL_MS = 15_000L
     const val PROBE_MS = 3_000L
     const val MIN_START_MS = 100L
