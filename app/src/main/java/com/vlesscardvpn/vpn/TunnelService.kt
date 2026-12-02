@@ -726,7 +726,10 @@ class TunnelService : VpnService() {
                 Net.underlying(this@TunnelService)?.toString() != sampledHandle) return@launch
             // WARP: ask Cloudflare itself whether the traffic comes through WARP (warp=on / plus), so it's clear it works.
             val warp = if (attributeServers && p.realMs > 0 && (warpChained || usedServers.any { Masks.isWarp(it) }))
-                when (Tester.warpTrace(port).let { t -> if (t == "plus" || t == "on" || t == "off") t else { delay(2000); Tester.warpTrace(port) } }) {
+                when (Tester.warpTrace(port).let { t ->
+                // 1.2.320: повтор трассировки WARP при нечитаемом первом ответе ждёт 2 с -> 1 с:
+                // проверка некритичная (только строка статуса), вердикт с WARP приходит на ~1 с раньше.
+                if (t == "plus" || t == "on" || t == "off") t else { delay(1000); Tester.warpTrace(port) } }) {
                 "plus" -> " · WARP+: включён ✓"; "on" -> " · WARP: включён ✓"; "off" -> " · WARP: не через Cloudflare ✗"; else -> " · WARP: Cloudflare не ответил"
             } else ""
             if (Tunnel.status.value.state != Tunnel.State.CONNECTED || core !== sampledCore ||
