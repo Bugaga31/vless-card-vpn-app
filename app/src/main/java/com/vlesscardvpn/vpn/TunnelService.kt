@@ -2192,7 +2192,8 @@ class TunnelService : VpnService() {
             val change = handoff.update(snapshot) ?: return@launch
             if (BuildConfig.DEBUG) Log.i("E2E", "handoff delta handle=${change.handleChanged} profile=${change.profileChanged} path=${change.pathChanged} presence=${change.presenceChanged} state=${Tunnel.status.value.state}")
             // Carry endpoints only as unverified candidate hints, never their old-network samples.
-            val previousCandidates=(usedServers+chainReserves.candidateServers()).distinctBy {it.id}.take(8)
+            // 1.2.309: 8 -> 10 endpoints carried as hints into the new network, so the first reconnect sweep has more already-known candidates to try before falling back to a full search
+            val previousCandidates=(usedServers+chainReserves.candidateServers()).distinctBy {it.id}.take(10)
             cancelChainSearch()
             curNet = network
             runCatching { setUnderlyingNetworks(network?.let { arrayOf(it) }) }
