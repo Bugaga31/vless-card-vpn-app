@@ -811,7 +811,9 @@ class TunnelService : VpnService() {
             if (!p.works && lastSoft && Store.state.value.settings.autoHeal) {
                 // a fresh Xray sometimes needs a moment: look again in 3 s before rebuilding the whole VPN
                 // (every rebuild makes browsers show «нет сети» for a second — it must not happen by mistake)
-                delay(3000)
+                // 1.2.318: the settle is 3 s -> 2.5 s (the 1.2.316 pattern): a healthy-but-slow fresh Xray
+                // still gets its moment, the recovery verdict lands ~0.5 s sooner.
+                delay(2500)
                 if (Tester.probeSocks(port, st.testUrl, big = false, youtube = false, attempts = 2).realMs > 0) { lastSoft = false; verifySoon(0); return@launch }
                 if (!Actions.online()) { heal(); return@launch }
                 // after an internal reconnect (network change, switching servers) the internet didn't come back: do what the
