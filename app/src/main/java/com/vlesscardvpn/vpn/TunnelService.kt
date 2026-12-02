@@ -1591,7 +1591,13 @@ class TunnelService : VpnService() {
                 // the TUN engine stopped: nothing in the phone works, though the proxy itself is fine — rebuild like the big button
                 // 1.2.136: a stopped engine is rebuilt even soon after another restart (once a minute at most), and
                 // the detector survives when the restart is diverted to healing instead of being launched.
+                // 1.2.317: a single "stopped" reading is confirmed once after a short settle before the full
+                // rebuild: a mid-scan race on the engine check used to cost a needless hard restart (a visible
+                // self-disconnect) while the engine was actually alive; a genuinely stopped engine is still
+                // rebuilt on this pass, just ~1.5 s later.
                 if (vpnMode && runCatching { !TProxyService.TProxyIsRunning() }.getOrDefault(false)) {
+                    delay(1500)
+                    if (runCatching { TProxyService.TProxyIsRunning() }.getOrDefault(true)) continue
                     if (hardRestart("движок VPN остановился", force = com.vlesscardvpn.core.RestartCooldown.engineDue(android.os.SystemClock.elapsedRealtime(), lastHard))) break
                     continue
                 }
