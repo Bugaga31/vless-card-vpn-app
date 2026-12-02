@@ -13,7 +13,9 @@ import kotlinx.coroutines.CancellationException
 object AutoChainSelection {
     // 1.2.298: the chain pool widens 8 -> 10 (the 1.2.290 sweep pattern): two more layouts get a
     // real trial inside the same TOTAL_MS deadline, which already cuts the sweep at MIN_START_MS.
-    const val MAX_CANDIDATES = 10
+    // 1.2.303: 10 -> 12, the same pattern once more: two more layouts get a real trial inside the
+    // same budget; probe cost per chain is unchanged.
+    const val MAX_CANDIDATES = 12
     // 1.2.301: the planning input widens 32 -> 48 chains: a bigger universe means the 10-candidate
     // pool is likelier to contain a working layout early. Ordering only, no extra probes.
     const val MAX_PLANNING_INPUT = 48
