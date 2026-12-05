@@ -1,0 +1,1 @@
+{"at": "2026-12-05 22:08 UTC", "unique": 67866, "alive": 33958, "real_candidates": 33958, "real_unchecked": 5439, "coverage": "all-reachable-xray-supported", "real_checked": 28519, "real_ok": 6294, "real_s": 30, "remembered": 28519, "stable": 0, "speed_checked": 24, "speed_ok": 21, "speed_best_kbps": 243174, "speed_median_kbps": 41432}
