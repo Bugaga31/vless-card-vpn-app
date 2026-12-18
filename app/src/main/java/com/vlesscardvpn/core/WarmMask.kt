@@ -16,4 +16,9 @@ class WarmMask(val server: Server, val original: String, val alternate: String, 
             tick >= elapsed && tick-elapsed <= WarmReserveMemory.TTL_MS &&
             profile.accepts(sample,ms) && AutoChecks.fresh(sample.autoChecksKey,profile,ms,stamp,now)
     }
+    companion object {
+        fun confirm(a:Probe,b:Probe,profile:AutoCheckProfile,limit:Int):Boolean =
+            listOf(a,b).all { it.autoChecksKey==AutoChecks.key(profile,limit) && profile.accepts(it,limit) } &&
+                kotlin.math.abs(a.realMs-b.realMs)<=maxOf(150,maxOf(a.realMs,b.realMs)/2)
+    }
 }

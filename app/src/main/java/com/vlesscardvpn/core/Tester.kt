@@ -21,7 +21,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.TimeUnit
 
-data class Probe(val realMs: Int, val bigOk: Boolean?, val ytOk: Boolean?, val error: String = "", val tgOk: Boolean? = null, val kbps: Int = 0, val ytKbps: Int = 0, val bodyBytes: Long = 0, val bodyMs: Long = 0, val callsOk: Boolean? = null, val tgMs: Int = 0, val discordOk:Boolean?=null, val stableOk:Boolean?=null, val autoChecksKey:String="",val latencyOnlyOk:Boolean=false,val serviceNotes:Map<String,String> = emptyMap(),val instagramOk:Boolean?=null,val siteOk:Map<String,Boolean> = emptyMap()) {
+data class Probe(val realMs: Int, val bigOk: Boolean?, val ytOk: Boolean?, val error: String = "", val tgOk: Boolean? = null, val kbps: Int = 0, val ytKbps: Int = 0, val bodyBytes: Long = 0, val bodyMs: Long = 0, val callsOk: Boolean? = null, val tgMs: Int = 0, val discordOk:Boolean?=null, val stableOk:Boolean?=null, val autoChecksKey:String="",val latencyOnlyOk:Boolean=false,val serviceNotes:Map<String,String> = emptyMap(),val instagramOk:Boolean?=null,val siteOk:Map<String,Boolean> = emptyMap(), val bodySource:Int = -1) {
     val works: Boolean get() = realMs > 0 && bigOk != false
     fun latencyConsented()=if(latencyOnlyOk) copy(stableOk=true,callsOk=true) else this
 }
@@ -128,11 +128,14 @@ object Tester {
                         ?: return@withTimeoutOrNull -1
                     val remaining=budgetMs-(System.nanoTime()-began)/1000000L
                     StaggeredConnect.hint(DualStackOrder.order(addresses),remaining) {address,left->
-                        try {CancellableProbe.run {bind->
-                            val socket=Socket();bind {socket.close()}
-                            socket.use {it.connect(InetSocketAddress(address,server.port),left.coerceIn(1L,60000L).toInt())}
-                            true
-                        }} catch(e:kotlinx.coroutines.CancellationException) {throw e}
+                        try {
+                            CancellableProbe.run { bind ->
+                                val socket = Socket()
+                                bind { socket.close() }
+                                socket.use { it.connect(InetSocketAddress(address,server.port),left.coerceIn(1L,60000L).toInt()) }
+                                true
+                            }
+                        } catch(e:kotlinx.coroutines.CancellationException) {throw e}
                         catch(_:java.net.SocketTimeoutException) {null}
                         catch(_:Exception) {false}
                     }
@@ -364,7 +367,7 @@ object Tester {
             val stabilityResult=await(stabilityF,remaining(),StabilitySeriesProbe.Result(null,null,"INCONCLUSIVE"),"stability") {it.stable!=null}
             if(stabilityF!=null && stabilityResult.reason.isNotBlank() && notes["stability"] in listOf(null,"INCONCLUSIVE")) notes["stability"]=stabilityResult.reason
             val stableOk=stabilityResult.stable
-            val result=Probe(best.toInt().coerceAtLeast(1), if (bigF != null) bigResult.ok else null, ytResult.ok, tgOk = tgResult.ok, tgMs = if(tgResult.ok==true) tgResult.ms else 0, kbps = bigResult.kbps, ytKbps = ytResult.kbps, bodyBytes = bigResult.bytes, bodyMs = bigResult.ms, callsOk = callsOk, discordOk=discordOk,stableOk=stableOk,serviceNotes=notes.toMap(),instagramOk=instagramResult.ok)
+            val result=Probe(best.toInt().coerceAtLeast(1), if (bigF != null) bigResult.ok else null, ytResult.ok, tgOk = tgResult.ok, tgMs = if(tgResult.ok==true) tgResult.ms else 0, kbps = bigResult.kbps, ytKbps = ytResult.kbps, bodyBytes = bigResult.bytes, bodyMs = bigResult.ms, bodySource = bigResult.source, callsOk = callsOk, discordOk=discordOk,stableOk=stableOk,serviceNotes=notes.toMap(),instagramOk=instagramResult.ok)
             val withSites=result.copy(siteOk=siteResults.toMap())
             val measured=if(autoChecks!=null) LatencyOnlyProbe.proof(withSites,autoChecks,stabilityResult.ignoringLatency,relaxedCalls.get()) else withSites
             return if(autoChecks!=null) measured.copy(autoChecksKey=AutoChecks.stamp(measured,autoChecks,AutoLatencyPolicy.MAX_MS)) else measured
@@ -381,7 +384,7 @@ object Tester {
     private val pool = java.util.concurrent.Executors.newFixedThreadPool(12) { r -> Thread(r, "probe").apply { isDaemon = true } }
 
     /** 256 KB through the server: (passed, kbit/s). A freeze (read timeout — the TSPU "16 KB" cut) fails at once, no second mirror. */
-    private data class BodyResult(val ok: Boolean = false, val kbps: Int = 0, val bytes: Long = 0, val ms: Long = 0)
+    private data class BodyResult(val ok: Boolean = false, val kbps: Int = 0, val bytes: Long = 0, val ms: Long = 0, val source: Int = -1)
 
     private fun bigDownload(client: OkHttpClient, deadline: Long = Long.MAX_VALUE, onCall: ((okhttp3.Call) -> Unit)? = null): BodyResult {
         val order = RouteLiveness.preferredBigUrl?.takeIf { BIG_URLS.contains(it) }
@@ -391,7 +394,7 @@ object Tester {
             try {
                 if (System.nanoTime() >= deadline) return BodyResult()
                 val sample = download(client, url, deadline, onCall)
-                if (sample.bytes >= BIG_BYTES) { RouteLiveness.noteBigUrl(url); return BodyResult(true, minOf(sample.slowestKbps,TransferProof.rate(sample.bytes,System.nanoTime()-t0)), sample.bytes.toLong(), ((System.nanoTime()-t0)/1_000_000).coerceAtLeast(1)) }
+                if (sample.bytes >= BIG_BYTES) { RouteLiveness.noteBigUrl(url); return BodyResult(true, minOf(sample.slowestKbps,TransferProof.rate(sample.bytes,System.nanoTime()-t0)), sample.bytes.toLong(), ((System.nanoTime()-t0)/1_000_000).coerceAtLeast(1), BIG_URLS.indexOf(url)) }
             } catch (e: java.io.InterruptedIOException) { return BodyResult() }
               catch (e: Exception) { if (url == RouteLiveness.preferredBigUrl) RouteLiveness.dropBigUrl() /* 1.2.174 */ }
         }

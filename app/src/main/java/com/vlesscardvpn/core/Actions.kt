@@ -250,7 +250,8 @@ object Actions {
         if (!available()) return stale
         fun valid(state: AppState = Store.state.value): Boolean {
             val live = Tunnel.status.value
-            return idle() && state.settings.autoOptimize && !speed.value.running && job?.isActive != true &&
+            return idle() && state.settings.autoOptimize && TrafficAccountingPolicy.allowSpeed(state.settings,Traffic.month()) &&
+                !speed.value.running && job?.isActive != true &&
                 live.checkOk == true && live.state == Tunnel.State.CONNECTED && live.since == session.since &&
                 live.activeRoute == active && MaskRuntimeEvidence.matches(runtime) &&
                 Net.matches(app,path) && MaskTrialFence.settingsUnchanged(settings,state.settings) &&
@@ -1373,6 +1374,7 @@ object Actions {
     @Volatile private var connectProbe: Job? = null
     private val autoGeneration = AtomicInteger()
     fun autoConnect(onReady: () -> Unit) {
+        val tappedAt=android.os.SystemClock.elapsedRealtime()
         val ticket = autoGeneration.incrementAndGet()
         val ready = { if (autoGeneration.get() == ticket) onReady() }
         val st = Store.state.value
@@ -1386,7 +1388,7 @@ object Actions {
             check = "Сравниваю подтверждённую скорость и доступность в текущей сети")
         val preparing = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             if (useWarm(emptyList(),emptySet()) { isActive && autoGeneration.get() == ticket }) {
-                if (com.vlesscardvpn.BuildConfig.DEBUG) android.util.Log.i("E2E","auto warm proof accepted")
+                if (com.vlesscardvpn.BuildConfig.DEBUG) android.util.Log.i("E2E","auto warm proof accepted ms=${android.os.SystemClock.elapsedRealtime()-tappedAt}")
                 ready()
                 return@launch
             }
@@ -2403,11 +2405,15 @@ object Actions {
                 state.selected.singleOrNull()==server && state.state(server).maskFor(path.profile)==active.mask &&
                 !GameSession.active() && !SessionHold.active() && StandbyPreparationPolicy.mayPrepare(true,PhonePower.refresh(app))
         }
-        if(!valid()) return
+        if(!valid()) {
+            if(com.vlesscardvpn.BuildConfig.DEBUG) android.util.Log.i("E2E","alternate mask context changed")
+            return
+        }
         val variants=SpeedSweep.alternatives(server,active.mask,cfg,st.maskStats[path.profile].orEmpty())
             .filter { it.isNotEmpty() && !RouteStabilityMemory.session.cooling(path.profile,server.id,it,System.currentTimeMillis()) }
             .mapNotNull { Masks.byId(it) }.filter { !it.viaByeDpi && !it.mux && Masks.compatible(it,server) }
             .map { server to it }
+        if(com.vlesscardvpn.BuildConfig.DEBUG) android.util.Log.i("E2E","alternate mask options=${variants.size}")
         if(variants.isEmpty()) return
         val winner=java.util.concurrent.atomic.AtomicReference<Pair<String,Probe>?>(null)
         Tester.real(variants,cfg.testUrl,null,emptyMap(),youtube=profile.youtube,telegram=profile.telegram,
@@ -2416,8 +2422,19 @@ object Actions {
                 winner.compareAndSet(null,variants[i].second.id to p)
         }
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
-        val (id,proof)=winner.get() ?: return
+        val (id,first)=winner.get() ?: return
         if (!valid()) return
+        // Confirm the exact same mask on a fresh isolated core before exposing it as a spare.
+        val next=variants.single { it.second.id==id }
+        var repeat:Probe?=null
+        Tester.real(listOf(next),cfg.testUrl,null,emptyMap(),youtube=profile.youtube,telegram=profile.telegram,
+            requireTelegram=profile.telegram,autoChecks=profile,parallel=1,batch=1,big=false,attempts=1,stopAfter=1,budgetMs=6500L) { _,p ->
+            if (p!=Tester.SKIPPED) repeat=p
+        }
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        val proof=repeat ?: return
+        if(com.vlesscardvpn.BuildConfig.DEBUG) android.util.Log.i("E2E","alternate mask timings=${first.realMs}/${proof.realMs}")
+        if (!valid() || !WarmMask.confirm(first,proof,profile,limit)) return
         readyMask.value=WarmMask(server,active.mask,id,proof,path,cfg,System.currentTimeMillis(),android.os.SystemClock.elapsedRealtime())
         Store.recordMasks(path.profile,listOf(id to true))
         if (com.vlesscardvpn.BuildConfig.DEBUG) android.util.Log.i("E2E","alternate mask verified")

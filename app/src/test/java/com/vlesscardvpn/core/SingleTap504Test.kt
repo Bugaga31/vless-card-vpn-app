@@ -16,7 +16,7 @@ class SingleTap504Test {
     private val basic=AutoCheckProfile.of(emptyList())
     private val full=AutoCheckProfile.of(listOf("telegram","youtube"))
     private fun proof(k:Int,profile:AutoCheckProfile=basic)=Probe(88,true,null,kbps=k,
-        bodyBytes=TransferProof.REQUIRED_BYTES.toLong(),autoChecksKey=AutoChecks.key(profile,3000))
+        bodyBytes=TransferProof.REQUIRED_BYTES.toLong(),bodySource=0,autoChecksKey=AutoChecks.key(profile,3000))
     private fun paired(vararg rates:Int):SpeedSweep.Result? = runBlocking {
         var i=0
         SpeedSweep.compare(route,listOf(spare),basic,3000,{true}) {proof(rates[i++])}
@@ -186,5 +186,57 @@ class SingleTap504Test {
         assertFalse(valid(ok.copy(tgOk=null)))
         assertFalse(valid(ok.copy(ytOk=false)))
         assertFalse(valid(ok.copy(autoChecksKey=AutoChecks.key(full,1000))))
+    }
+    @Test fun changingDownloadOriginCannotWin() {
+        var i=0
+        val result=runBlocking {SpeedSweep.compare(route,listOf(spare),basic,3000,{true}) {
+            if(it==route) proof(3000) else proof(9000).copy(bodySource=i++)
+        }}
+        assertNull(result)
+        assertFalse(SpeedSweep.sample(proof(8000).copy(bodySource=-1),basic,3000))
+    }
+    @Test fun personalMeterPausesOptionalDownloadsOnly() {
+        val s=Settings(monthLimitGb=10,traffic=mapOf("now" to (9L shl 30)))
+        assertFalse(TrafficAccountingPolicy.allowSpeed(s,"now"))
+        assertTrue(TrafficAccountingPolicy.allowSpeed(s,"next"))
+        assertTrue(TrafficAccountingPolicy.allowSpeed(s.copy(monthLimitGb=0),"now"))
+        assertTrue(TrafficAccountingPolicy.allowSpeed(s.copy(monthLimitGb=11),"now"))
+    }
+    private val net=NetworkHandoff.Snapshot("1","wifi","physical")
+    private val actual=MaskRuntimeEvidence.Snapshot(3,MaskRuntimeEvidence.Config.CORE_STARTED,tunActive=true)
+    private fun series()=VpnSeries.begin(net,actual,3000,"https",100)
+    @Test fun threeConsecutivePairsNeededForStability() {
+        val two=series().append(true,88,101).append(true,95,102)
+        assertNull(two.result.stable)
+        assertEquals(true,two.append(true,90,103).result.stable)
+        assertEquals(false,two.append(false,90,103).result.stable)
+        assertEquals(false,two.append(true,980,103).result.stable)
+        assertEquals(false,two.append(true,0,103).result.stable)
+    }
+    @Test fun failureDropsOutOnlyAfterThreeGoodChecks() {
+        val recovering=series().append(false,0,101).append(true,80,102).append(true,78,103)
+        assertEquals(false,recovering.result.stable)
+        val good=recovering.append(true,82,104)
+        assertEquals(true,good.result.stable)
+        assertEquals(4,good.result.spreadMs)
+        assertNull(good.append(true,82,92000).result.stable)
+    }
+    @Test fun stabilityResetsOnNewCorePathProfileOrAge() {
+        val proof=series()
+        assertTrue(proof.current(net,actual,"https",3000,101))
+        assertFalse(proof.current(net,actual.copy(tunActive=false),"https",3000,101))
+        assertFalse(proof.current(net,actual.copy(epoch=4),"https",3000,101))
+        assertFalse(proof.current(net,actual.copy(revision=1),"https",3000,101))
+        assertFalse(proof.current(net,actual,"other",3000,101))
+        assertFalse(proof.current(net,actual,"https",1000,101))
+        assertFalse(proof.current(net.copy(path="other"),actual,"https",3000,101))
+        assertFalse(proof.current(net,actual,"https",3000,90101))
+    }
+    @Test fun maskNeedsARepeatWithBoundedVariation() {
+        val p=proof(0).copy(bigOk=null)
+        assertTrue(WarmMask.confirm(p,p.copy(realMs=124),basic,3000))
+        assertFalse(WarmMask.confirm(p,p.copy(realMs=1000),basic,3000))
+        assertFalse(WarmMask.confirm(p,p.copy(realMs=0),basic,3000))
+        assertFalse(WarmMask.confirm(p,p.copy(autoChecksKey=""),basic,3000))
     }
 }

@@ -24,7 +24,7 @@ object SpeedSweep {
     }
 
     fun sample(p: Probe?, profile: AutoCheckProfile, limit: Int): Boolean =
-        p != null && p.bigOk == true && p.kbps > 0 && p.bodyBytes >= TransferProof.REQUIRED_BYTES &&
+        p != null && p.bodySource >= 0 && p.bigOk == true && p.kbps > 0 && p.bodyBytes >= TransferProof.REQUIRED_BYTES &&
             profile.accepts(p,limit) && p.autoChecksKey == AutoChecks.key(profile,limit)
 
     fun quiet(before: LongArray?, after: LongArray?): Boolean =
@@ -53,6 +53,7 @@ object SpeedSweep {
         for (route in candidates.distinct().filter { it != active }.take(3)) {
             if (!valid()) return null
             val p = read(route) ?: continue
+            if (p.bodySource != base.bodySource) continue
             if (gain(base.kbps,p.kbps) && p.kbps > leader.proof.kbps)
                 leader = Result(base,route,p,true)
         }
@@ -61,6 +62,7 @@ object SpeedSweep {
         // Reverse the order on pass two. A one-off burst or a slow first baseline cannot win.
         val next = read(leader.route) ?: return null
         val repeat = read(active) ?: return null
+        if (next.bodySource != base.bodySource || repeat.bodySource != base.bodySource) return null
         val proof = MaskSamplePolicy.confirmed(leader.proof,next,profile,limit) ?: return null
         val baseline = repeat.copy(kbps=maxOf(base.kbps,repeat.kbps))
         return if (gain(baseline.kbps,proof.kbps)) Result(baseline,leader.route,proof,true)

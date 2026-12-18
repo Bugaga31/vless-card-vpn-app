@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextAlign
 
-private val DarkAccent = Color(0xFF69DFD1)
+private val DarkAccent = Color(0xFF62E7D2)
 val Accent: Color @Composable get() = MaterialTheme.colorScheme.primary
 val Good: Color @Composable get() = if(MaterialTheme.colorScheme.surface.luminance() > .5f) Color(0xFF17643E) else Color(0xFF7AE4BA)
 val Bad: Color @Composable get() = if(MaterialTheme.colorScheme.surface.luminance() > .5f) Color(0xFFAD2334) else Color(0xFFFFA4AC)
@@ -53,8 +53,8 @@ fun AppUi(onConnect: () -> Unit, onDisconnect: () -> Unit, onConnectFound:()->Un
             onSurfaceVariant = Color(0xFFB3C6D5), outline = Color(0xFF536D80), background = Color.Black, surface = Color(0xFF0A0A0C),
             surfaceVariant = Color(0xFF16181D), onBackground = Color(0xFFF0F6FC), onSurface = Color(0xFFF0F6FC))
         else -> darkColorScheme(primary = DarkAccent, onPrimary = Color(0xFF063934), secondary = Color(0xFFB6AFF6),
-            onSurfaceVariant = Color(0xFFB3C6D5), outline = Color(0xFF536D80), background = Color(0xFF081724), surface = Color(0xFF122535),
-            surfaceVariant = Color(0xFF20394A), onBackground = Color(0xFFF0F6FC), onSurface = Color(0xFFF0F6FC))
+            onSurfaceVariant = Color(0xFFB3C6D5), outline = Color(0xFF536D80), background = Color(0xFF08121F), surface = Color(0xFF112234),
+            surfaceVariant = Color(0xFF1B3247), onBackground = Color(0xFFF0F6FC), onSurface = Color(0xFFF0F6FC))
     }
     val readable=Typography().let {t->t.copy(
         bodySmall=t.bodySmall.copy(fontSize=14.sp,lineHeight=20.sp),
@@ -86,8 +86,8 @@ fun AppUi(onConnect: () -> Unit, onDisconnect: () -> Unit, onConnectFound:()->Un
                     tabs.forEach { (index, title, glyph) ->
                         NavigationBarItem(selected = tab == index, onClick = { tab = index },
                             icon = { Icon(glyph, contentDescription = if (compact) title else null) },
-                            colors = NavigationBarItemDefaults.colors(selectedIconColor = scheme.onPrimary,
-                                indicatorColor = scheme.primary, selectedTextColor = scheme.primary,
+                            colors = NavigationBarItemDefaults.colors(selectedIconColor = scheme.primary,
+                                indicatorColor = scheme.primary.copy(alpha=.15f), selectedTextColor = scheme.primary,
                                 unselectedIconColor = scheme.onSurfaceVariant, unselectedTextColor = scheme.onSurfaceVariant),
                             alwaysShowLabel = !compact,
                             label = if (compact) null else { { Text(title, fontSize = 12.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) } })

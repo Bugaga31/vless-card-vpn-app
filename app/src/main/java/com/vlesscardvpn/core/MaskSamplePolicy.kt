@@ -27,6 +27,6 @@ object MaskSamplePolicy {
     fun confirmed(first:Probe,second:Probe,profile:AutoCheckProfile=AutoChecks.current,
                   limit:Int=AutoLatencyPolicy.MAX_MS):Probe? =
         if(profile.accepts(first,limit) && profile.accepts(second,limit) && first.bigOk==true && second.bigOk==true &&
-        first.autoChecksKey==second.autoChecksKey && first.kbps>0 && second.kbps>0)
+        first.autoChecksKey==second.autoChecksKey && first.bodySource==second.bodySource && first.kbps>0 && second.kbps>0)
         second.copy(kbps=minOf(first.kbps,second.kbps)) else null
 }

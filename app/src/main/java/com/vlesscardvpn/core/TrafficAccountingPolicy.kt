@@ -8,5 +8,7 @@ object TrafficAccountingPolicy {
         val old=previous.coerceAtLeast(0);val increment=bytes.coerceAtLeast(0)
         return if(old>Long.MAX_VALUE-increment) Long.MAX_VALUE else old+increment
     }
+    fun allowSpeed(s:com.vlesscardvpn.model.Settings, month:String) =
+        !nearLimit(s.traffic[month] ?: 0L,s.monthLimitGb.toLong() * (1L shl 30))
     fun nearLimit(bytes:Long,limit:Long)=limit>0 && bytes>=limit-limit/10
 }

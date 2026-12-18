@@ -85,55 +85,44 @@ fun HomeScreen(onConnect: () -> Unit, onDisconnect: () -> Unit, openServers: () 
                     }
                 }
             }
-        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(
-                Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primary.copy(alpha = .8f)))),
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            Box(Modifier.size(34.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.primary.copy(alpha=.16f)),
                 contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.Waves, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(26.dp))
+                Icon(Icons.Default.Waves, null, tint = Accent, modifier = Modifier.size(23.dp))
             }
-            Text("VLESS Card", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall,
+            Text("VLESS Card", Modifier.weight(1f),fontSize=21.sp,
                 fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
-            if (androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.2f)
-                Text("v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.15f)
+                Text(BuildConfig.VERSION_NAME.substringBefore("-"),style=MaterialTheme.typography.labelLarge,
+                    color=MaterialTheme.colorScheme.onSurfaceVariant)
         }
         fun reconnect() { if (status.state == Tunnel.State.CONNECTED) onConnect() }
         val on = status.state == Tunnel.State.CONNECTED
         val busy = status.state == Tunnel.State.CONNECTING
-        val color = when { on && status.checkOk == false -> Warn; on && status.checkOk == null -> Accent; on -> Good; busy -> Accent; else -> MaterialTheme.colorScheme.primary }
         ConnectionOverview(status, cfg.hideServerNames, if(cfg.torAll) "Tor через VLESS" else if(cfg.mode==Mode.AUTO) "Авто" else "Выбранные серверы",
             openSettings = openSettings, reconnect = onConnect) {
             val action=com.vlesscardvpn.core.HomePresentation.action(on,busy)
             val connect=action==com.vlesscardvpn.core.HomePresentation.Action.CONNECT
             val tapGuard=remember { com.vlesscardvpn.core.TapGuard() }
             val toggleView=androidx.compose.ui.platform.LocalView.current
-            // One large target: filled while disconnected, calm tonal with a status outline once a route is running.
-            // The second half of an accidental double tap must not turn «Подключить» into «Отменить».
-            Button(onClick={
-                    if(tapGuard.accept(android.os.SystemClock.uptimeMillis())) {
-                        toggleView.performHapticFeedback(if(android.os.Build.VERSION.SDK_INT>=30) android.view.HapticFeedbackConstants.CONFIRM
-                            else android.view.HapticFeedbackConstants.VIRTUAL_KEY)
-                        if(connect) onConnect() else onDisconnect()
-                    }
-                },
-                modifier=Modifier.fillMaxWidth().heightIn(min=60.dp).semantics {
-                    stateDescription=when(action) {com.vlesscardvpn.core.HomePresentation.Action.CONNECT->"Отключено"
-                        com.vlesscardvpn.core.HomePresentation.Action.CANCEL->"Подключение"
-                        com.vlesscardvpn.core.HomePresentation.Action.DISCONNECT->"Подключено"}
-                },shape=RoundedCornerShape(20.dp),
-                contentPadding=PaddingValues(horizontal=20.dp,vertical=16.dp),
-                border=if(connect) null else androidx.compose.foundation.BorderStroke(1.5.dp,color),
-                colors=if(connect) ButtonDefaults.buttonColors() else ButtonDefaults.buttonColors(
-                    containerColor=MaterialTheme.colorScheme.surfaceVariant,contentColor=MaterialTheme.colorScheme.onSurface)) {
-                if(action==com.vlesscardvpn.core.HomePresentation.Action.CANCEL)
-                    CircularProgressIndicator(Modifier.size(22.dp),color=LocalContentColor.current,strokeWidth=2.5.dp)
-                else Icon(Icons.Filled.PowerSettingsNew,null,Modifier.size(24.dp))
-                Spacer(Modifier.width(12.dp))
-                Text(when(action) {com.vlesscardvpn.core.HomePresentation.Action.CONNECT->"Подключить"
-                    com.vlesscardvpn.core.HomePresentation.Action.CANCEL->"Отменить"
-                    com.vlesscardvpn.core.HomePresentation.Action.DISCONNECT->"Отключить"},
-                    style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
+            val label=when(action) {
+                com.vlesscardvpn.core.HomePresentation.Action.CONNECT->"Подключить"
+                com.vlesscardvpn.core.HomePresentation.Action.CANCEL->"Отменить"
+                com.vlesscardvpn.core.HomePresentation.Action.DISCONNECT->"Отключить"
+            }
+            ConnectionDial(label,on,busy,status.checkOk==true,Modifier.semantics {
+                stateDescription=when(action) {
+                    com.vlesscardvpn.core.HomePresentation.Action.CONNECT->"Отключено"
+                    com.vlesscardvpn.core.HomePresentation.Action.CANCEL->"Подключение"
+                    com.vlesscardvpn.core.HomePresentation.Action.DISCONNECT->"Подключено"
+                }
+            }) {
+                if(tapGuard.accept(android.os.SystemClock.uptimeMillis())) {
+                    toggleView.performHapticFeedback(if(android.os.Build.VERSION.SDK_INT>=30)
+                        android.view.HapticFeedbackConstants.CONFIRM else android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                    if(connect) onConnect() else onDisconnect()
+                }
             }
         }
         val upd by com.vlesscardvpn.core.Updater.state.collectAsState()
@@ -228,12 +217,12 @@ fun HomeScreen(onConnect: () -> Unit, onDisconnect: () -> Unit, openServers: () 
                     }
                 }
                 Text(if (cfg.torAll) "Сначала VLESS/Hysteria, затем Tor для TCP. UDP, включая голосовые звонки, остаётся на VLESS. Если сервер недоступен, прямое подключение не включается."
-                    else if (mode == Mode.AUTO) "Авто выбирает проверенный быстрый сервер. Все приложения и внешний трафик идут через него; без рабочего сервера VPN не подключается."
-                    else "Весь внешний трафик идёт через выбранные рабочие серверы. Прямые исключения отключены.",
+                    else if (mode == Mode.AUTO) "Авто проверит связь и подготовит резервные маршруты. Правила исключений показаны на главном экране."
+                    else "VPN использует выбранные серверы и ваши настройки маршрута.",
                     fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
                 if (cfg.torAll || mode == Mode.AUTO) TextButton(onClick = { torDialog = true }) { Text(if (cfg.torAll) "Настроить Tor через VLESS" else "Настроить Auto и Tor") }
                 Spacer(Modifier.height(10.dp))
-                Text("Защищённый VPN · все приложения · весь внешний трафик через сервер",
+                Text("Проверьте исключения в настройках маршрута",
                     fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             }
             }

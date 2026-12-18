@@ -67,28 +67,38 @@ fun ConnectionOverview(status:Tunnel.Status,hideRoute:Boolean,modeLabel:String,o
         on || status.state==Tunnel.State.CONNECTING->MaterialTheme.colorScheme.primary
         else->MaterialTheme.colorScheme.outline}
     var details by rememberSaveable {mutableStateOf(false)}
-    Card(Modifier.fillMaxWidth().padding(top=12.dp),shape=RoundedCornerShape(28.dp),
-        border=BorderStroke(1.dp, tone.copy(alpha=.36f)),
-        colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(
-            tone.copy(alpha=.10f), androidx.compose.ui.graphics.Color.Transparent))).padding(16.dp),
-            verticalArrangement=Arrangement.spacedBy(12.dp)) {
-            // Keep the action above verbose headings on narrow screens with large system fonts.
-            control()
-            Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
-                Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Box(Modifier.size(10.dp).clip(CircleShape).background(tone))
-                    Text("Режим · $modeLabel",style=MaterialTheme.typography.labelLarge,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Text(ConnectionPresentationPolicy.heading(presentation.state,presentation.checkOk),
-                    style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.SemiBold,color=MaterialTheme.colorScheme.onSurface)
-                if(status.route.isNotBlank()) Text(if(hideRoute) "Имена маршрута скрыты" else status.route,
-                    style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                evidence?.probe?.realMs?.takeIf {current && on && it>0}?.let {ms->
-                    Text("HTTPS · $ms мс",
-                        style=MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings="tnum"),color=MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+    val measured by VpnSeries.live.collectAsState()
+    val series=measured?.takeIf { on && status.checkOk==true &&
+        it.current(Net.observation(ctx),runtime,settings.testUrl,settings.autoLatencyMaxMs,now) }?.result
+    Column(Modifier.fillMaxWidth().padding(top=12.dp),horizontalAlignment=Alignment.CenterHorizontally,
+        verticalArrangement=Arrangement.spacedBy(8.dp)) {
+        control()
+        Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(2.dp)) {
+            val heading=when {
+                presentation.state==Tunnel.State.IDLE -> "VPN выключен"
+                on && status.checkOk==true && series?.stable==true -> "Связь стабильна"
+                on && status.checkOk==true && series?.stable==false -> "Связь нестабильна"
+                on && status.checkOk==true && series!=null -> "Проверяю стабильность"
+                else -> ConnectionPresentationPolicy.heading(presentation.state,presentation.checkOk)
             }
+            Text(heading,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold,
+                color=MaterialTheme.colorScheme.onBackground,textAlign=androidx.compose.ui.text.style.TextAlign.Center)
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(7.dp)) {
+                Box(Modifier.size(7.dp).clip(CircleShape).background(if(series?.stable==false) Warn else tone))
+                val subtitle=when {
+                    series!=null -> "HTTPS и DNS · ${series.answered}/3"+(series.medianMs?.let { " · $it мс" } ?: "")
+                    !on && modeLabel=="Авто" -> "Авто · сервер и маскировка"
+                    else -> modeLabel
+                }
+                Text(subtitle,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if(on && status.route.isNotBlank()) Text(if(hideRoute) "Маршрут скрыт" else status.route,
+            style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines=1,overflow=androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        Column(Modifier.fillMaxWidth().padding(top=4.dp).clip(RoundedCornerShape(24.dp))
+            .background(MaterialTheme.colorScheme.surface).padding(10.dp),
+            verticalArrangement=Arrangement.spacedBy(8.dp)) {
             RouteSummary(status, settings, runtime.tunActive && runtime.config == MaskRuntimeEvidence.Config.CORE_STARTED,
                 openSettings, reconnect)
             if (on && status.activeRoute != null && settings.mode==com.vlesscardvpn.model.Mode.AUTO) {
@@ -120,29 +130,46 @@ fun ConnectionOverview(status:Tunnel.Status,hideRoute:Boolean,modeLabel:String,o
                     if (speed.isNotBlank()) Text(speed,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.primary)
                 }
             }
-            if(status.check.isNotBlank()) Text(status.check,
+            if(status.check.isNotBlank() && (details || status.checkOk!=true)) Text(status.check,
                 style=MaterialTheme.typography.bodyMedium,
                 color=when(status.checkOk) {true->MaterialTheme.colorScheme.primary
                     false->MaterialTheme.colorScheme.error;null->MaterialTheme.colorScheme.onSurfaceVariant},
                 modifier=Modifier.semantics {liveRegion=LiveRegionMode.Polite})
-            if(settings.mode==com.vlesscardvpn.model.Mode.AUTO) {
+            if((details || on && status.checkOk!=true) && settings.mode==com.vlesscardvpn.model.Mode.AUTO) {
                 HomeServiceChips(HomeDataMapper.services(profile,evidence?.probe,current))
             }
             // Problems with the applied mask stay visible; the rest of the runtime proof is one tap away.
             if(runtime.entries.any {it.fallback || it.engine==MaskRuntimeEvidence.Engine.UNAVAILABLE})
                 HomeStatusPill("! Маска применена не так, как запрошено — см. «Технические подробности»",HomePresentation.Verdict.UNKNOWN)
+            Surface(onClick={showProfile=true},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),shape=RoundedCornerShape(16.dp),
+                color=MaterialTheme.colorScheme.surfaceVariant,contentColor=MaterialTheme.colorScheme.onSurface) {
+                Row(Modifier.padding(horizontal=14.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,
+                    horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                    Icon(Icons.Filled.Tune,null,tint=MaterialTheme.colorScheme.primary)
+                    Column(Modifier.weight(1f)) {
+                        Text("Проверки · ${AutoChecks.label(profile)}",style=MaterialTheme.typography.titleSmall)
+                        Text("Стабильность VPN · 3 ответа",
+                            style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(Icons.Filled.ChevronRight,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             HorizontalDivider(color=MaterialTheme.colorScheme.outlineVariant)
-            Row(Modifier.fillMaxWidth().heightIn(min=48.dp)
+            Row(Modifier.fillMaxWidth().heightIn(min=48.dp).padding(horizontal=10.dp)
                 .semantics {stateDescription=if(details) "Развёрнуто" else "Свёрнуто"}
                 .clickable(role=Role.Button) {details=!details},verticalAlignment=Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Технические подробности",style=MaterialTheme.typography.titleSmall)
-                    Text("${socksVerdict.symbol} Проверочный SOCKS · "+if(runtime.tunActive) "TUN создан" else "TUN не подтверждён",
+                    if (details) Text("${socksVerdict.symbol} Проверочный SOCKS · "+if(runtime.tunActive) "TUN создан" else "TUN не подтверждён",
                         style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Icon(if(details) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,null,tint=MaterialTheme.colorScheme.primary)
             }
             if(details) {
+                series?.let {
+                    Text("Серия HTTPS и DNS · ${it.answered} из 3"+(it.spreadMs?.let { span -> " · разброс $span мс" } ?: ""),
+                        style=MaterialTheme.typography.bodyMedium)
+                }
                 FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                     HomeStatusPill("${socksVerdict.symbol} Тестовый SOCKS: ${socksVerdict.label}",socksVerdict)
                     HomeStatusPill(if(runtime.tunActive) "● Системный TUN создан" else if(runtime.proxyOnly && on)
@@ -174,19 +201,6 @@ fun ConnectionOverview(status:Tunnel.Status,hideRoute:Boolean,modeLabel:String,o
                 }
                 Text("Провайдер видит адрес первого узла, время и объём данных. Счётчики приложения не показывают тарификацию.",
                     style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Surface(onClick={showProfile=true},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),shape=RoundedCornerShape(16.dp),
-                color=MaterialTheme.colorScheme.surfaceVariant,contentColor=MaterialTheme.colorScheme.onSurface) {
-                Row(Modifier.padding(horizontal=14.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,
-                    horizontalArrangement=Arrangement.spacedBy(12.dp)) {
-                    Icon(Icons.Filled.Tune,null,tint=MaterialTheme.colorScheme.primary)
-                    Column(Modifier.weight(1f)) {
-                        Text("Профиль Авто: ${AutoChecks.label(profile)}",style=MaterialTheme.typography.titleSmall)
-                        Text("до ${settings.autoLatencyMaxMs} мс · ${ProbeConcurrencyPolicy.normalize(settings.probeParallel)} проб",
-                            style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Icon(Icons.Filled.ChevronRight,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
-                }
             }
             if(status.state==Tunnel.State.ERROR || status.checkOk==false) Text("Маршрут требует проверки. Причины — в диагностике; это не доказательство блокировки провайдером.",
                 style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)

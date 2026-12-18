@@ -33,7 +33,7 @@ fun RouteSummary(status: Tunnel.Status, settings: Settings, tunActive: Boolean,
     }
     val detail = when {
         connected && running == null -> "Проверьте системный VPN"
-        running == null -> "При подключении"
+        running == null -> if(shown.directRu) "Исключения включены" else "Правила подключения"
         shown.directRu -> "Часть DNS идёт напрямую"
         shown.autoDns -> "DNS через HTTPS в туннеле"
         else -> "DNS в туннеле по настройкам"

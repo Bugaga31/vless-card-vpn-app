@@ -15,6 +15,7 @@ import android.net.NetworkRequest
 import android.net.LinkProperties
 import com.vlesscardvpn.core.NetworkHandoff
 import com.vlesscardvpn.core.SpeedSweep
+import com.vlesscardvpn.core.VpnSeries
 import com.vlesscardvpn.core.SessionHold
 import com.vlesscardvpn.core.GameSession
 import com.vlesscardvpn.core.PhonePower
@@ -237,7 +238,7 @@ class TunnelService : VpnService() {
      * [soft]: internal reconnect (network change, healing, speed-up) — the TUN and its local proxy stay, only Xray and
      * the DPI engines restart. No moment without VPN: apps don't leak past it and don't drop everything on "VPN off".
      */
-    private enum class SoftReason { CHAIN_E2E, SAFE_RETRY, YOUTUBE_REPAIR, CHAIN_REPAIR, APP_REPAIR, CHAIN_SCOUT, SERVICE_ROUTES, MAINTENANCE, OPTIMIZE, TELEGRAM_REPAIR, AUTO_RESCUE, HEAL, HANDOFF }
+    private enum class SoftReason { CHAIN_E2E, SAFE_RETRY, YOUTUBE_REPAIR, CHAIN_REPAIR, APP_REPAIR, CHAIN_SCOUT, SERVICE_ROUTES, MAINTENANCE, SPEED_COMPARISON, OPTIMIZE, TELEGRAM_REPAIR, AUTO_RESCUE, HEAL, HANDOFF }
 
     private suspend fun connect(soft: Boolean = false, reason: SoftReason? = null) {
         if (soft && BuildConfig.DEBUG) Log.i("E2E", "soft reconnect origin=${reason?.name ?: "UNKNOWN"} state=${Tunnel.status.value.state}")
@@ -645,6 +646,52 @@ class TunnelService : VpnService() {
             com.vlesscardvpn.core.AutoLatencyPolicy.MAX_MS,com.vlesscardvpn.core.SlowRouteConsent.runtime(usedServers),
             usedServers.map {it.id},usedVariants.map {it.second?.id},runtime.epoch,runtime.revision).joinToString("|")
     }
+    private var seriesJob: Job? = null
+
+    /** Initial verification already measured the first HTTPS and DNS pair. Never delay first use. */
+    private fun confirmStability(firstMs: Int, path: NetworkHandoff.Snapshot?, key: String) {
+        val auth=Tunnel.socks ?: return
+        val runtime=com.vlesscardvpn.core.MaskRuntimeEvidence.state.value
+        if(path==null || !runtime.tunActive || !Net.matches(this,path) || key!=serviceCheckKey()) return
+        val url=Store.state.value.settings.testUrl
+        val limit=com.vlesscardvpn.core.AutoLatencyPolicy.MAX_MS
+        seriesJob?.cancel()
+        seriesJob=scope.launch {
+            fun live() = isActive && Tunnel.socks==auth && Tunnel.status.value.state==Tunnel.State.CONNECTED &&
+                Net.matches(this@TunnelService,path) && key==serviceCheckKey() &&
+                com.vlesscardvpn.core.MaskRuntimeEvidence.matches(runtime)
+            val start=android.os.SystemClock.elapsedRealtime()
+            var series=VpnSeries.begin(path,runtime,limit,url,start).append(true,firstMs,start)
+            if(!live()) return@launch
+            VpnSeries.live.value=series
+            repeat(4) {
+                delay(1100L)
+                if(!live()) return@launch
+                val response=com.vlesscardvpn.core.CancellableProbe.run { bind ->
+                    Tester.probeSocks(auth.port,url,big=false,youtube=false,telegram=false,attempts=1,budgetMs=3500L,
+                        user=auth.user,pass=auth.pass,onCall={call -> bind {call.cancel()}},onCancel=bind)
+                }
+                val dns=response.works && com.vlesscardvpn.core.CancellableProbe.run { bind ->
+                    Tester.dnsViaSocks(auth.port,auth.user,auth.pass,budgetMs=3000,onCancel=bind)
+                }
+                if(!live()) return@launch
+                series=series.append(response.works && dns,response.realMs,android.os.SystemClock.elapsedRealtime())
+                VpnSeries.live.value=series
+                if (BuildConfig.DEBUG) Log.i("E2E","vpn series replies=${series.result.answered} stable=${series.result.stable}")
+                if (series.result.stable==true) return@launch
+            }
+            // Jitter alone is never permission to tear down a working call. The watchdog confirms loss.
+            if(live() && series.result.stable==false) verifySoon(0,suspectedFailure=true)
+        }
+    }
+
+    private fun stableConnection(): Boolean {
+        val series=VpnSeries.live.value ?: return false
+        return series.result.stable==true && series.current(Net.observation(this),
+            com.vlesscardvpn.core.MaskRuntimeEvidence.state.value,Store.state.value.settings.testUrl,
+            com.vlesscardvpn.core.AutoLatencyPolicy.MAX_MS,android.os.SystemClock.elapsedRealtime())
+    }
+
     private fun verifySoon(delayMs: Long, suspectedFailure:Boolean=false) {
         if(!serviceLease.due(serviceCheckKey(),android.os.SystemClock.elapsedRealtime(),checkJob?.isActive==true,suspectedFailure)) return
         checkJob = scope.launch {
@@ -767,6 +814,8 @@ class TunnelService : VpnService() {
             Tunnel.status.value = cur.copy(check = text + (if(com.vlesscardvpn.core.SlowRouteConsent.runtime(usedServers)) " · повышенная задержка разрешена вами для этой сессии" else ""), checkOk = liveHealthy)
             if (attributeServers) runCatching { val stv = Store.state.value; com.vlesscardvpn.core.Brain.lived(sampledNet, sampledServers, { stv.state(it) }, p.works); com.vlesscardvpn.core.Brain.save(this@TunnelService) }
             Log.i("E2E", "check ok=${p.works} ms=${p.realMs} big=${p.bigOk} yt=${p.ytOk} tg=${p.tgOk} err=${p.error} warp=$warp dns=$dnsOk")
+            if (p.works && dnsOk && !st.proxyOnly) confirmStability(p.realMs,sampledUiNetwork,sampledServiceKey)
+            else { seriesJob?.cancel(); VpnSeries.live.value=null }
             if (attributeServers && liveHealthy == true && st.mode == Mode.AUTO) Actions.rememberNet(sampledNet)
             // «Умный YouTube» broke YouTube here (the bypass stopped working): back to the servers for YouTube
             if (p.realMs > 0 && p.ytOk == false && Tunnel.ytViaDpi) {
@@ -1620,6 +1669,7 @@ class TunnelService : VpnService() {
                     Tunnel.socks != auth || Net.key(this@TunnelService) != network ||
                     Net.underlying(this@TunnelService)?.toString() != handle) { telegramMiss = 0; telegramSlow = 0; com.vlesscardvpn.core.TelegramStability.clear(); continue }
                 if(profile!=null && (com.vlesscardvpn.core.AutoChecks.current!=profile || com.vlesscardvpn.core.AutoLatencyPolicy.MAX_MS!=configuredLimit)) continue
+                if(!live.works) VpnSeries.live.value=null
                 var ok = live.works
                 var confirmedDead = false
                 if (!ok && Actions.online()) {
@@ -1747,6 +1797,14 @@ class TunnelService : VpnService() {
                     if (core !== sampledCore || chainEpoch.get()!=sampledEpoch || usedTorRoute!=sampledTorRoute ||
                         Tunnel.socks != auth || Net.key(this@TunnelService) != network ||
                         Net.underlying(this@TunnelService)?.toString() != handle) continue
+                    if (seriesJob?.isActive!=true && sampledUiNetwork!=null &&
+                        Net.matches(this@TunnelService,sampledUiNetwork) && com.vlesscardvpn.core.MaskRuntimeEvidence.matches(sampledUiRuntime)) {
+                        val tick=android.os.SystemClock.elapsedRealtime()
+                        val previous=VpnSeries.live.value
+                        val series=previous?.takeIf { it.current(sampledUiNetwork,sampledUiRuntime,settings.testUrl,configuredLimit,tick) }
+                            ?: VpnSeries.begin(sampledUiNetwork,sampledUiRuntime,configuredLimit,settings.testUrl,tick)
+                        VpnSeries.live.compareAndSet(previous,series.append(live.works && dnsHealthy,live.realMs,tick))
+                    }
                     com.vlesscardvpn.core.ConnectionPassport.dns(dnsHealthy)
                     com.vlesscardvpn.core.ConnectionPassport.dnsModule(dnsHealthy)
                     if(!dnsHealthy) {
@@ -1837,7 +1895,9 @@ class TunnelService : VpnService() {
         if(!com.vlesscardvpn.core.StandbyPreparationPolicy.mayPrepare(true,PhonePower.refresh(this))) return
         maskAttempt=now
         standbyJob=scope.launch {
-            kotlinx.coroutines.withTimeoutOrNull(9000L) { Actions.prepareMask(server) }
+            if(BuildConfig.DEBUG) Log.i("E2E","alternate mask start")
+            kotlinx.coroutines.withTimeoutOrNull(15_000L) { Actions.prepareMask(server) }
+            if(BuildConfig.DEBUG) Log.i("E2E","alternate mask finish ready=${Actions.readyMask.value!=null}")
         }
     }
 
@@ -1856,11 +1916,15 @@ class TunnelService : VpnService() {
             SessionHold.active() || GameSession.active()
         if (!SpeedSweep.due(now,connectedElapsed,lastSweep,cfg.autoOptimize,busy(),true)) return
         val path = Net.observation(this) ?: return
-        if (sweepPath == path || sweepJob?.isActive == true) return
+        if (sweepPath == path || sweepJob?.isActive == true || !stableConnection()) return
         fun permitted() = PhonePower.refresh(this).let { it.allowLight && !it.deferTraffic && !it.voiceCallActive && !it.memory.hot }
         if (!permitted()) return
+        if (!com.vlesscardvpn.core.TrafficAccountingPolicy.allowSpeed(cfg,com.vlesscardvpn.core.Traffic.month())) {
+            Actions.speedStatus.value="Замер отложен · близко к вашему лимиту трафика"
+            return
+        }
         val sampledCore = core
-        fun idle() = core === sampledCore && !asleep() && !busy() && Net.matches(this,path) &&
+        fun idle() = core === sampledCore && !asleep() && !busy() && stableConnection() && Net.matches(this,path) &&
             SpeedSweep.quiet(counters,TProxyService.stats())
         if (!idle()) return
         lastSweep = now
@@ -1872,7 +1936,7 @@ class TunnelService : VpnService() {
                     lock.withLock {
                         if (isActive && PhonePower.refresh(this@TunnelService).allowIsolatedContinuation && idle() && commit()) {
                             sweepJob = null
-                            connect(soft=true,reason=SoftReason.MAINTENANCE)
+                            connect(soft = true, reason = SoftReason.SPEED_COMPARISON)
                             true
                         } else false
                     }
@@ -1921,6 +1985,8 @@ class TunnelService : VpnService() {
                 quietSeconds=if(SpeedSweep.quiet(old,current)) (quietSeconds+1).coerceAtMost(5) else 0
                 val tick=android.os.SystemClock.elapsedRealtime()
                 if(tick>=nextCount) {
+                    if(BuildConfig.DEBUG && Actions.readyMask.value==null && tick-connectedElapsed<30_000L)
+                        Log.i("E2E","scout check=${Tunnel.status.value.checkOk} busy=${Actions.running.value} selected=${Store.state.value.selected.size} hold=${SessionHold.active()} game=${GameSession.active()} heat=${PhonePower.state.value.memory.hot} voice=${PhonePower.state.value.voiceCallActive}")
                     Actions.readyReserves.value=Actions.warmReserveCount(usedServers)
                     nextCount=tick+5000L
                 }
@@ -1930,7 +1996,9 @@ class TunnelService : VpnService() {
                     com.vlesscardvpn.core.ReserveScoutPolicy.Action.VERIFY -> {windows=0;verifySoon(0,suspectedFailure=true)}
                     com.vlesscardvpn.core.ReserveScoutPolicy.Action.KEEP -> Unit
                 }
-                if (windows==0 && quietSeconds>=2) prepareAlternate(tick)
+                // Small reliability probes cannot wait for complete silence on chatty mobile networks.
+                // Only a speed-driven route replacement requires unchanged TUN counters.
+                if (windows==0) prepareAlternate(tick)
                 if (quietSeconds>=5 && current!=null) compareWhenQuiet(current)
                 } catch(e:kotlinx.coroutines.CancellationException) {throw e}
                   catch(e:Exception) {Log.w(TAG,"standby scout cycle failed; retrying",e);delay(5000)}
@@ -2392,6 +2460,7 @@ class TunnelService : VpnService() {
         if (error != null) com.vlesscardvpn.tor.TorCard.stopEmbedded()
         if (!keepTun) runCatching { com.vlesscardvpn.core.Traffic.tick() }
         liveJob?.cancel()
+        seriesJob?.cancel(); seriesJob=null; VpnSeries.live.value=null
         scoutJob?.cancel(); scoutJob=null
         standbyJob?.cancel(); standbyJob=null; standbyAttemptAt=null
         sweepJob?.cancel(); sweepJob=null

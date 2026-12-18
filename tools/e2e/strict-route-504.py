@@ -113,11 +113,20 @@ def run(root):
         else: raise RuntimeError('Live HTTPS and DNS did not pass')
         print('PASS one tap to live HTTPS and DNS, observed ms',round(1000*(time.monotonic()-start)))
         for _ in range(75):
-            if 'standby prepared count=3' in events() or 'alternate mask verified' in events(): break
+            if 'alternate mask verified' in events(): break
             time.sleep(.5)
+        log=events()
+        if 'alternate mask verified' not in log:
+            raise RuntimeError('Spare mask did not pass repeated checks')
         visible('Резервы · 3 из 3')
         print('PASS three warm endpoints visible, observed ms',round(1000*(time.monotonic()-start)))
         visible('Запасная маскировка готова')
+        visible('Связь стабильна')
+        assert 'vpn series replies=3 stable=true' in events()
+        print('PASS mandatory HTTPS + DNS series with service profile empty')
+        screen=subprocess.check_output(['adb','exec-out','screencap','-p'],timeout=30)
+        assert screen.startswith(b'\x89PNG')
+        Path('connected.png').write_bytes(screen)
         print('PASS spare mask confirmed separately from the servers')
         assert events().count('socks port=') == 1, 'prep replaced the active route'
         before = access.read_text() if access.exists() else ''
@@ -142,6 +151,9 @@ def run(root):
         adb('shell','am','start','-W','-n',APP+'/.MainActivity')
         visible('Отключить',tap=True)
         visible('Подключить')
+        for line in events().splitlines():
+            if any(k in line for k in ('alternate mask ', 'standby prepared count=', 'vpn series replies=')):
+                print(line[:155])
         adb('logcat','-c')
         start=visible('Подключить',tap=True)
         for _ in range(150):
@@ -158,7 +170,7 @@ def run(root):
         print('PASS warm tap to live HTTPS and DNS, observed ms',round(1000*(time.monotonic()-start)))
     finally:
         for line in events().splitlines():
-            if any(k in line for k in ('fixture state mode=', 'standby wave=', 'standby prepared count=', 'auto handoff selected=', 'check ok=', 'auto warm', 'alternate mask verified')):
+            if any(k in line for k in ('fixture state mode=', 'standby wave=', 'standby prepared count=', 'auto handoff selected=', 'check ok=', 'auto warm', 'alternate mask ', 'scout check=', 'vpn series replies=')):
                 print(line.split('err=')[0][:165])
         proc.terminate()
         proc.wait(timeout=10)

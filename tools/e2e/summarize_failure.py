@@ -54,7 +54,7 @@ else:
     core_events=re.findall(r'core instance=([0-9]{1,10}) role=(vpn|test|test1|speed|auto-chain|other) event=(start_begin|start_return|start_throw|stop_begin|stop_return|stop_throw) wall_ms=([0-9]{1,15}) elapsed_ms=([0-9]{1,15})(?=\s|$)',text)[-24:]
     probe_events=re.findall(r'probe run=([0-9]{1,10}) request=([0-9]{1,2}) event=(begin|complete|error) phase=(url|connect_headers|redirect|body|other) wall_ms=([0-9]{1,15}) elapsed_ms=([0-9]{1,15})(?=\s|$)',text)[-12:]
     handoff_deltas=re.findall(r'handoff delta handle=(true|false) profile=(true|false) path=(true|false) presence=(true|false) state=(IDLE|CONNECTING|CONNECTED|ERROR)(?=\s|$)',text)[-12:]
-    soft_origins=re.findall(r'soft reconnect origin=(CHAIN_E2E|SAFE_RETRY|YOUTUBE_REPAIR|CHAIN_REPAIR|APP_REPAIR|CHAIN_SCOUT|SERVICE_ROUTES|MAINTENANCE|OPTIMIZE|TELEGRAM_REPAIR|AUTO_RESCUE|HEAL|HANDOFF|UNKNOWN) state=(IDLE|CONNECTING|CONNECTED|ERROR)(?=\s|$)',text)[-12:]
+    soft_origins=re.findall(r'soft reconnect origin=(CHAIN_E2E|SAFE_RETRY|YOUTUBE_REPAIR|CHAIN_REPAIR|APP_REPAIR|CHAIN_SCOUT|SERVICE_ROUTES|MAINTENANCE|SPEED_COMPARISON|OPTIMIZE|TELEGRAM_REPAIR|AUTO_RESCUE|HEAL|HANDOFF|UNKNOWN) state=(IDLE|CONNECTING|CONNECTED|ERROR)(?=\s|$)',text)[-12:]
     recovery_requests=re.findall(r'recovery request=(connect_failure|required_service|watchdog|heal)(?=\s|$)',text)[-8:]
     recovery_applied=re.findall(r'recovery applied awaiting_verification=(true|false)(?=\s|$)',text)[-8:]
     standby_passes=re.findall(r'standby wave=([0-9]{1,15}) pass=([1-3]) before=([0-9]{1,3}) after=([0-9]{1,3}) start=([0-9]{1,15}) end=([0-9]{1,15})(?=\s|$)',text)[-12:]

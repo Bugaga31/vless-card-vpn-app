@@ -85,7 +85,8 @@ class BoundedDiagnosticsTest(unittest.TestCase):
         s=(root/'app/src/main/java/com/vlesscardvpn/vpn/TunnelService.kt').read_text()
         import re
         calls=re.findall(r'connect\(soft\s*=\s*true[^)]*\)',s)
-        self.assertEqual(13,len(calls))
+        self.assertEqual(14,len(calls))
+        self.assertEqual(1,sum('SoftReason.SPEED_COMPARISON' in c for c in calls))
         self.assertTrue(all(re.fullmatch(r'connect\(soft\s*=\s*true, reason = SoftReason\.[A-Z0-9_]+\)',c) for c in calls))
 
     def test_optimizer_diagnostics_are_bounded_and_redacted(self):
