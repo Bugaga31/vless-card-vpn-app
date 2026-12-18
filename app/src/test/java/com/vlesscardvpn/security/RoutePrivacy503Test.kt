@@ -11,7 +11,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RoutePrivacy503Test {
-    private val server = Server("Test", "vless", "192.0.2.1", 443, "00000000-0000-4000-8000-000000000001")
+    private val server = Server("Test", "vless", "192.0.2.1", 443, "00000000-0000-4000-8000-000000000001", security = "tls", sni = "node.test")
     private val strict = Settings(tunnelOnly = true, ruWhitelist = true, ruAllDirect = true, ruDns = true,
         dnsAuto = false, dnsUrl = "localhost", alwaysDirect = listOf("example.net"), lanShare = true,
         proxyOnly = true, perApp = true, apps = listOf("org.example"))
@@ -41,6 +41,17 @@ class RoutePrivacy503Test {
         assertTrue(RoutePrivacy.from(restored.copy(tunnelOnly = false)).geo)
         assertFalse(Settings.fromJson(JSONObject()).tunnelOnly)
         assertNotEquals(AutoChainRunner.settingsKey(strict), AutoChainRunner.settingsKey(strict.copy(tunnelOnly = false)))
+    }
+
+    @Test fun diagnosticsRequireCurrentTunnelAndDoNotCreateDirectConnections() {
+        val plain = Tunnel.Status(Tunnel.State.CONNECTED, privacy = RoutePrivacy.from(Settings()))
+        assertFalse(Diagnose.canTest(Tunnel.Status(), 10808, false))
+        assertFalse(Diagnose.canTest(plain, null, false))
+        assertFalse(Diagnose.canTest(plain, 10808, true))
+        assertTrue(Diagnose.canTest(plain, 10808, false))
+        assertTrue(Diagnose.canTest(plain.copy(privacy = RoutePrivacy.from(strict)), 10808, true))
+        val report = kotlinx.coroutines.runBlocking { Diagnose.report() }
+        assertTrue(report.contains("подключите VPN"))
     }
 
     @Test fun downloadsWaitForStrictSessionInBothDirections() {

@@ -1,24 +1,11 @@
 package com.vlesscardvpn.core
 
-import com.vlesscardvpn.model.Server
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.net.InetSocketAddress
 import java.net.Proxy
-import java.net.Socket
 
-/**
- * «Почему не работает?» — the cause, not just "fail" (ideas from the open projects RIPDPI and tspu-probe):
- * - IP: TCP to the server doesn't connect at all → masks can't help, only another server / CDN / WARP;
- * - SNI: TLS with the server's own name hangs, but the same IP answers TLS for an allowed name (ya.ru) →
- *   the name is filtered: fragmenting / SNI masks help;
- * - TLS: TCP connects but no TLS goes through at all → the IP is throttled for TLS;
- * - freeze (inside the tunnel): a download stops after ~16 KB — the mobile TSPU «заморозка» of connections to
- *   hosting IPs; helps another hosting / a server behind a CDN.
- */
+/** Diagnostics must use the current tunnel. Do not send server addresses to third parties. */
 object Diagnose {
     enum class Cause(val title: String, val advice: String) {
         OK("доступен", ""),
@@ -40,54 +27,6 @@ object Diagnose {
         else -> Cause.TLS
     }
 
-    private fun tcp(addr: InetSocketAddress): Boolean = (1..2).any {
-        runCatching { Socket().use { s -> s.connect(addr, 4000) }; true }.getOrDefault(false)
-    }
-
-    private val trustAll by lazy {
-        javax.net.ssl.SSLContext.getInstance("TLS").apply {
-            init(null, arrayOf<javax.net.ssl.TrustManager>(object : javax.net.ssl.X509TrustManager {
-                override fun checkClientTrusted(c: Array<java.security.cert.X509Certificate>?, a: String?) {}
-                override fun checkServerTrusted(c: Array<java.security.cert.X509Certificate>?, a: String?) {}
-                override fun getAcceptedIssuers() = arrayOf<java.security.cert.X509Certificate>()
-            }), null)
-        }.socketFactory
-    }
-
-    /** One TLS handshake to [addr] presenting [sni]; certificates are not checked (only "does TLS get through"). */
-    fun handshake(addr: InetSocketAddress, sni: String): Hs = try {
-        Socket().use { raw ->
-            raw.connect(addr, 4000); raw.soTimeout = 5000
-            (trustAll.createSocket(raw, sni, addr.port, false) as javax.net.ssl.SSLSocket).use { s ->
-                s.sslParameters = s.sslParameters.apply { serverNames = listOf(javax.net.ssl.SNIHostName(sni)) }
-                s.startHandshake(); Hs.OK
-            }
-        }
-    } catch (e: java.net.SocketTimeoutException) { Hs.TIMEOUT }
-    catch (e: javax.net.ssl.SSLHandshakeException) { if ((e.message ?: "").contains("reset", true) || (e.message ?: "").contains("closed", true)) Hs.RESET else Hs.ANSWER }
-    catch (e: java.net.SocketException) { if ((e.message ?: "").contains("reset", true)) Hs.RESET else Hs.FAIL }
-    catch (e: Exception) { Hs.FAIL }
-
-    data class ServerCause(val server: Server, val cause: Cause)
-
-    /** Direct (the app is outside the VPN) check of one server. */
-    fun server(s: Server): Cause {
-        val ip = runCatching { java.net.InetAddress.getByName(s.address) }.getOrNull() ?: return Cause.DNS
-        val addr = InetSocketAddress(ip, s.port)
-        val udp = s.protocol == "wireguard" || s.protocol == "hysteria2" || s.network == "kcp"
-        if (udp) return Cause.OK // UDP: no connect to test without the protocol itself
-        if (!tcp(addr)) return Cause.IP
-        if (s.security != "tls" && s.security != "reality") return Cause.OK
-        val name = s.sni.ifEmpty { s.host.ifEmpty { s.address } }
-        val real = handshake(addr, name)
-        val benign = if (real == Hs.OK || real == Hs.ANSWER) null else handshake(addr, "ya.ru")
-        return classify(true, true, real, benign)
-    }
-
-    suspend fun servers(list: List<Server>): List<ServerCause> = withContext(Dispatchers.IO) {
-        coroutineScope { list.take(6).map { s -> async { ServerCause(s, runCatching { server(s) }.getOrDefault(Cause.TLS)) } }.awaitAll() }
-    }
-
     enum class Freeze(val title: String) { OK("заморозки нет"), FROZEN("загрузка замирает после ~16 КБ — это «заморозка» ТСПУ"), FAIL("загрузка не пошла вообще"), }
 
     /** Pure: what a download that got [bytes] of [want] and then stopped (timedOut) means. */
@@ -103,8 +42,8 @@ object Diagnose {
         val want = 256_000L; var got = 0L; var timedOut = false
         runCatching {
             val c = java.net.URL("https://speed.cloudflare.com/__down?bytes=$want").openConnection(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", port))) as java.net.HttpURLConnection
-            c.connectTimeout = 8000; c.readTimeout = 7000
-            try { c.inputStream.use { src -> val buf = ByteArray(8192); while (true) { val n = src.read(buf); if (n < 0) break; got += n } } }
+            c.connectTimeout = 8000; c.readTimeout = 7000; c.instanceFollowRedirects = false
+            try { if (c.responseCode == 200) c.inputStream.use { src -> val buf = ByteArray(8192); while (got < want) { val n = src.read(buf); if (n < 0) break; got += n } } }
             catch (e: java.net.SocketTimeoutException) { timedOut = true } finally { c.disconnect() }
         }
         freezeOf(got, want, timedOut)
@@ -119,30 +58,27 @@ object Diagnose {
     /** "AS24940 Hetzner Online GmbH" → 24940 and the name; null when unknown. */
     fun parseOrg(org: String): Pair<Int, String>? = Regex("^AS(\\d+)\\s*(.*)$").find(org.trim())?.let { it.groupValues[1].toInt() to it.groupValues[2].trim() }
 
-    private fun org(ip: String): Pair<Int, String>? = runCatching {
-        val c = java.net.URL("https://ipinfo.io/$ip/org").openConnection() as java.net.HttpURLConnection
-        c.connectTimeout = 4000; c.readTimeout = 4000
-        try { parseOrg(c.inputStream.bufferedReader().readText()) } finally { c.disconnect() }
-    }.getOrNull()
+    internal fun canTest(status: Tunnel.Status, port: Int?, strict: Boolean): Boolean =
+        status.state == Tunnel.State.CONNECTED && port != null && (!strict || status.privacy?.strict == true)
 
-    suspend fun report(selected: List<Server>, socksPort: Int?): String {
-        val sb = StringBuilder()
-        val wl = Whitelist.check()
-        sb.append("Сеть: ").append(wl.verdict.title.replaceFirstChar { it.lowercase() }).append('.')
-        if (selected.isNotEmpty()) {
-            sb.append("\n\nСерверы (напрямую, мимо VPN):")
-            val causes = servers(selected)
-            val orgs = withContext(Dispatchers.IO) { coroutineScope { causes.map { (s, _) -> async { runCatching { java.net.InetAddress.getByName(s.address).hostAddress }.getOrNull()?.let { org(it) } } }.awaitAll() } }
-            causes.forEachIndexed { i, (s, c) ->
-                sb.append("\n• ").append(s.name.take(30)).append(" — ").append(c.title).append(if (c.advice.isNotEmpty()) ": " + c.advice else "")
-                orgs[i]?.let { (n, name) -> if (n in TSPU_ASN) sb.append(" ⚠ Хостинг AS$n ${name.take(24)} — в списке сетей, где ТСПУ мешает (возможны заморозка и тормоза на мобильном).") }
-            }
+    suspend fun report(): String {
+        val session = Tunnel.status.value
+        val socks = Tunnel.socks ?: return "Для диагностики сначала подключите VPN."
+        fun current(): Boolean {
+            val status = Tunnel.status.value
+            return socks === Tunnel.socks && status.since == session.since &&
+                canTest(status, socks.port, RoutePrivacy.required())
         }
-        if (socksPort != null) {
-            val f = freeze(socksPort)
-            sb.append("\n\nВнутри VPN: ").append(f.title).append('.')
-            if (f == Freeze.FROZEN) sb.append(" Помогает сервер у другого хостинга или за CDN (Cloudflare / Яндекс Облако); маски тут почти бессильны.")
+        val retry = "Маршрут изменился. Переподключитесь и запустите проверку снова."
+        if (!current()) return retry
+        val sites = Whitelist.check()
+        if (!current() || !sites.viaServer) return retry
+        val transfer = freeze(socks.port)
+        if (!current()) return retry
+        return Whitelist.report(sites) + "\n\nПроверка загрузки через VPN — " + when (transfer) {
+            Freeze.OK -> "данные поступают."
+            Freeze.FROZEN -> "передача прервалась. Попробуйте выбрать другой сервер."
+            Freeze.FAIL -> "тестовый файл недоступен. Проверьте другой сайт или сервер."
         }
-        return sb.toString()
     }
 }

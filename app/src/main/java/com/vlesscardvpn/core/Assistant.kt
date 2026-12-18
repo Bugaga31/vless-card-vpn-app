@@ -339,7 +339,7 @@ object Assistant {
             cmd == "!warp" -> { Store.update { it.copy(settings = it.settings.copy(warpChain = true)) }; job(app, null) { Actions.setupWarp() } }
             cmd == "!diag" -> scope.launch {
                 post(Msg(false, "Диагностирую… (~15 с)"))
-                val r = Diagnose.report(Store.state.value.selected, Tunnel.socks?.port) + "\n" + Brain.report()
+                val r = Diagnose.report() + "\n" + Brain.report()
                 post(Msg(false, r, if (r.contains("SNI") || r.contains("белые списки")) listOf(Btn("Подобрать маскировку", "!masks")) else emptyList()))
             }
             cmd == "!revive" -> job(app, null) { Actions.revive() }

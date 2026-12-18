@@ -151,8 +151,8 @@ fun SettingsScreen(openAssistant: () -> Unit = {}) {
         Group("Удобство") { ExperienceSettings() }
         Group("Почему не работает?") {
             val sc = rememberCoroutineScope(); var diag by remember { mutableStateOf("") }; var running by remember { mutableStateOf(false) }
-            Hint(diag.ifEmpty { "Проверяет выбранные VLESS-серверы, DNS и передачу данных через сервер. Прямые проверки и режимы обхода без сервера отключены." })
-            Button(onClick = { running = true; sc.launch { diag = com.vlesscardvpn.core.Diagnose.report(Store.state.value.selected, com.vlesscardvpn.core.Tunnel.socks?.port); running = false } },
+            Hint(diag.ifEmpty { "Проверяет доступ к сайтам и загрузку тестового файла через подключённый VPN. Адрес вашего сервера не отправляется в сервис поиска хостинга." })
+            Button(onClick = { running = true; sc.launch { try { diag = com.vlesscardvpn.core.Diagnose.report() } finally { running = false } } },
                 enabled = !running, modifier = Modifier.fillMaxWidth()) { Text(if (running) "Проверяю… (~15 с)" else "Найти причину") }
         }
         Group("Маскировка VLESS-сервера") {
