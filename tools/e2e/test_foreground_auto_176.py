@@ -3,12 +3,17 @@ import unittest
 import re
 ROOT=Path(__file__).resolve().parents[2]/'app/src/main/java/com/vlesscardvpn'
 class ForegroundWiring(unittest.TestCase):
- def test_user_tcp_uses_explicit_foreground_limit(self):
+ def test_tcp_prefilter_uses_foreground_plan_separately_from_route_limit(self):
   a=(ROOT/'core/Actions.kt').read_text();t=(ROOT/'core/Tester.kt').read_text()
   self.assertTrue(any('Tester.fastFilter(' in line and 'foreground = true' in line for line in a.splitlines()))
-  self.assertIn('minOf(parallel.coerceAtLeast(1),ProbeConcurrencyPolicy.normalize(Store.state.value.settings.probeParallel))',t)
+  # Raw TCP sockets use the device power plan. The user's route limit applies to full probes.
+  compact=re.sub(r'\s+', '', t)
+  self.assertIn('limit=ProbeConcurrencyPolicy.tcpWindow(parallel,PhonePower.state.value,foreground)',compact)
+  self.assertIn('Semaphore(minOf(32,limit))',compact)
+  self.assertIn('Semaphore(ProbeConcurrencyPolicy.tcpWindow(servers.size,plan,foreground))',compact)
   policy=(ROOT/'core/ProbeConcurrencyPolicy.kt').read_text()
   self.assertIn('minOf(requested.coerceAtLeast(1),normalize(selected))',policy)
+  self.assertRegex(policy,r'if\s*\(foreground\)\s*plan\.foregroundTcpParallel\s+else\s+plan\.tcpParallel')
  def test_actual_probe_limit_matches_foreground_message(self):
   a=(ROOT/'core/Actions.kt').read_text();t=(ROOT/'core/Tester.kt').read_text()
   self.assertIn('foreground = firstWaveOnly',a);self.assertIn('calls = calls, foreground = foreground',a)
