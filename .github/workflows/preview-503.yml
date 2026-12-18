@@ -27,7 +27,10 @@ jobs:
       - name: Build and test the isolated preview
         run: |
           sdkmanager 'ndk;27.2.12479018'
-          ./gradlew --no-daemon --max-workers=3 -PstandalonePreview=true -PsplitAbi=true :app:testDebugUnitTest :app:assembleRelease
+          curl -fLsS --retry 3 -o "$RUNNER_TEMP/previous.apk" https://github.com/Bugaga31/vless-card-vpn-app/releases/download/v2.0.2/vless-card-vpn-2.0.2-universal.apk
+          python3 tools/preview-assets.py "$RUNNER_TEMP/previous.apk"
+          chmod +x gradlew
+          ./gradlew --no-daemon --max-workers=3 -PstandalonePreview=true -PsplitAbi=true -x :app:fetchTor -x :app:fetchTorGeo :app:testDebugUnitTest :app:assembleRelease
       - name: Sign this standalone preview only
         run: bash tools/sign-preview-503.sh
       - name: Enable the hosted Android emulator

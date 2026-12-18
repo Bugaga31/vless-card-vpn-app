@@ -19,7 +19,8 @@ def wait_for(label, tap=False):
             adb("shell", "uiautomator", "dump", "/sdcard/preview.xml")
             root = ET.fromstring(adb("exec-out", "cat", "/sdcard/preview.xml"))
             for item in root.iter("node"):
-                if label not in [item.get("text"), item.get("content-desc")]:
+                labels = (item.get("text", "") + "\n" + item.get("content-desc", "")).splitlines()
+                if label not in (line.strip() for line in labels):
                     continue
                 x, y, x1, y1 = map(int, re.findall(r"\d+", item.attrib["bounds"]))
                 if x1 <= x or y1 <= y:
@@ -31,6 +32,7 @@ def wait_for(label, tap=False):
         except (ET.ParseError, subprocess.CalledProcessError):
             pass
         time.sleep(1)
+    capture("missing-control.png")
     raise RuntimeError(f"Missing visible control: {label}")
 
 
