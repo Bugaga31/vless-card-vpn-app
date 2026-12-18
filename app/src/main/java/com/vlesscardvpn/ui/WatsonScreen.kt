@@ -128,7 +128,7 @@ fun WatsonScreen(openPhone:()->Unit) {
         item {Text("Приватность VPN",style=MaterialTheme.typography.titleLarge)}
         items(WatsonPolicy.privacy(settings),key={"privacy:"+it.id}) {f->WatsonFact(f)}
         item {
-            if(!settings.torAll && (settings.ruWhitelist || settings.ruAllDirect)) OutlinedButton(onClick={confirm=true},modifier=Modifier.fillMaxWidth()){Text("Отключить прямые RU-исключения…")}
+            if(!settings.tunnelOnly && !settings.torAll && (settings.ruWhitelist || settings.ruAllDirect)) OutlinedButton(onClick={confirm=true},modifier=Modifier.fillMaxWidth()){Text("Отключить прямые RU-исключения…")}
             val previous=undo
             if(previous!=null && !settings.ruWhitelist && !settings.ruAllDirect) TextButton(onClick={
                 Store.update{it.copy(settings=it.settings.copy(ruWhitelist=previous.first,ruAllDirect=previous.second))}

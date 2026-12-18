@@ -328,7 +328,7 @@ class AutoCheckProfileR209Test {
     @Test fun unknownSelectedDoesNotPass() {
         val p=AutoCheckProfile.of(listOf("discord")); assertFalse(p.accepts(good.copy(discordOk=null),1000));assertNull(p.verdict(good.copy(discordOk=null),1000))
     }
-    @Test fun defaultProfileIsExplicit() {assertEquals(setOf("telegram","stability","voice","discord"),AutoCheckProfile.defaults)}
+    @Test fun defaultProfileIsExplicit() {assertEquals(setOf("telegram"),AutoCheckProfile.defaults)}
     @Test fun stabilityIncludesTelegram() {val p=AutoCheckProfile.of(listOf("stability"));assertTrue(p.telegram);assertFalse(p.accepts(good.copy(tgOk=null),1000))}
     @Test fun unknownIdsIgnored() {assertEquals(setOf("youtube"),AutoCheckProfile.of(listOf("youtube","private-host","nope")).selected)}
     @Test fun fasterThanLowerLimitIsFine() {assertTrue(AutoCheckProfile.of(emptyList()).accepts(good.copy(realMs=1),800))}

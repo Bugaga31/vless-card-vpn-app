@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextAlign
 
-private val DarkAccent = Color(0xFF8FC1FF)
+private val DarkAccent = Color(0xFF69DFD1)
 val Accent: Color @Composable get() = MaterialTheme.colorScheme.primary
 val Good: Color @Composable get() = if(MaterialTheme.colorScheme.surface.luminance() > .5f) Color(0xFF17643E) else Color(0xFF7AE4BA)
 val Bad: Color @Composable get() = if(MaterialTheme.colorScheme.surface.luminance() > .5f) Color(0xFFAD2334) else Color(0xFFFFA4AC)
@@ -49,12 +49,12 @@ fun AppUi(onConnect: () -> Unit, onDisconnect: () -> Unit, onConnectFound:()->Un
             surfaceVariant=Color(0xFFE7EDF5),onSurface=Color(0xFF172334),onBackground=Color(0xFF172334),
             onSurfaceVariant=Color(0xFF40536A),outline=Color(0xFF60748A))
         theme.theme == "you" && android.os.Build.VERSION.SDK_INT >= 31 -> dynamicDarkColorScheme(ctx)
-        theme.theme == "amoled" -> darkColorScheme(primary = DarkAccent, onPrimary = Color(0xFF092D52), secondary = Color(0xFFB6AFF6),
+        theme.theme == "amoled" -> darkColorScheme(primary = DarkAccent, onPrimary = Color(0xFF063934), secondary = Color(0xFFB6AFF6),
             onSurfaceVariant = Color(0xFFB3C6D5), outline = Color(0xFF536D80), background = Color.Black, surface = Color(0xFF0A0A0C),
             surfaceVariant = Color(0xFF16181D), onBackground = Color(0xFFF0F6FC), onSurface = Color(0xFFF0F6FC))
-        else -> darkColorScheme(primary = DarkAccent, onPrimary = Color(0xFF092D52), secondary = Color(0xFFB6AFF6),
-            onSurfaceVariant = Color(0xFFB3C6D5), outline = Color(0xFF536D80), background = Color(0xFF10151C), surface = Color(0xFF1A222E),
-            surfaceVariant = Color(0xFF263345), onBackground = Color(0xFFF0F6FC), onSurface = Color(0xFFF0F6FC))
+        else -> darkColorScheme(primary = DarkAccent, onPrimary = Color(0xFF063934), secondary = Color(0xFFB6AFF6),
+            onSurfaceVariant = Color(0xFFB3C6D5), outline = Color(0xFF536D80), background = Color(0xFF081724), surface = Color(0xFF122535),
+            surfaceVariant = Color(0xFF20394A), onBackground = Color(0xFFF0F6FC), onSurface = Color(0xFFF0F6FC))
     }
     val readable=Typography().let {t->t.copy(
         bodySmall=t.bodySmall.copy(fontSize=14.sp,lineHeight=20.sp),
@@ -77,15 +77,18 @@ fun AppUi(onConnect: () -> Unit, onDisconnect: () -> Unit, onConnectFound:()->Un
                 val tabs = listOf(
                     Triple(0, "Главная", Icons.Filled.PowerSettingsNew),
                     Triple(1, "Серверы", Icons.Filled.Dns),
-                    Triple(3, "Что проверять", Icons.Filled.Search),
-                    Triple(4, "ВАТСОН", Icons.Filled.PhoneAndroid),
+                    Triple(3, "Проверки", Icons.Filled.Search),
+                    Triple(4, "Ватсон", Icons.Filled.PhoneAndroid),
                     Triple(2, "Настройки", Icons.Filled.Settings)
                 )
                 Column(Modifier.background(scheme.surface.copy(alpha = .97f))) {
                 NavigationBar(containerColor = Color.Transparent) {
                     tabs.forEach { (index, title, glyph) ->
                         NavigationBarItem(selected = tab == index, onClick = { tab = index },
-                            icon = { Icon(glyph, contentDescription = title) },
+                            icon = { Icon(glyph, contentDescription = if (compact) title else null) },
+                            colors = NavigationBarItemDefaults.colors(selectedIconColor = scheme.onPrimary,
+                                indicatorColor = scheme.primary, selectedTextColor = scheme.primary,
+                                unselectedIconColor = scheme.onSurfaceVariant, unselectedTextColor = scheme.onSurfaceVariant),
                             alwaysShowLabel = !compact,
                             label = if (compact) null else { { Text(title, fontSize = 12.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) } })
                     }
@@ -95,7 +98,7 @@ fun AppUi(onConnect: () -> Unit, onDisconnect: () -> Unit, onConnectFound:()->Un
         ) { pad ->
             Box(Modifier.padding(pad).fillMaxSize()) {
                 androidx.compose.animation.Crossfade(tab, animationSpec = tween(if(theme.reducedMotion) 0 else 200), label = "tab") { t -> when (t) {
-                    0 -> HomeScreen(onConnect, onDisconnect, openServers = { tab = 1 }, onConnectFound=onConnectFound, openWatson={tab=4})
+                    0 -> HomeScreen(onConnect, onDisconnect, openSettings={tab=2}, openServers = { tab = 1 }, onConnectFound=onConnectFound, openWatson={tab=4})
                     1 -> ServersScreen(onConnectFound)
                     3 -> WhatToCheckScreen()
                     6 -> ChatScreen()

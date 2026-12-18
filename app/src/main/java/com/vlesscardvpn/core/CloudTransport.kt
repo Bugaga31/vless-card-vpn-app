@@ -19,8 +19,8 @@ object CloudTransport {
         .bootstrapDnsHosts(InetAddress.getByAddress(byteArrayOf(1,1,1,1)), InetAddress.getByAddress(byteArrayOf(1,0,0,1))).build()).build() }
     fun urls(path: String): List<String> {
         require(path in setOf("speed.json", "cloud.json", "cloud-manifest.json"))
-        return listOf("https://raw.githubusercontent.com/Bugaga31/vless-card-vpn/servers/$path",
-            "https://cdn.jsdelivr.net/gh/Bugaga31/vless-card-vpn@servers/$path")
+        return listOf("https://raw.githubusercontent.com/Bugaga31/vless-card-vpn-app/servers/$path",
+            "https://cdn.jsdelivr.net/gh/Bugaga31/vless-card-vpn-app@servers/$path")
     }
     fun fetch(ctx: Context, path: String, etag: String? = null, valid: (String) -> Unit): Download {
         // No network at all: neither raw.githubusercontent, nor jsDelivr, nor the SOCKS fallback can
@@ -36,6 +36,7 @@ object CloudTransport {
                 valid(text); Download(text, if (url == urls.first()) r.header("ETag") else null, false)
             }
         }
+        if (RoutePrivacy.required()) return request(RoutePrivacy.throughTunnel(http), urls.first(), etag)
         for ((client,url,tag) in listOf(Triple(doh,urls[0],etag),Triple(http,urls[1],null),Triple(http,urls[0],etag))) {
             runCatching { request(client,url,tag) }.getOrNull()?.let { return it }
         }

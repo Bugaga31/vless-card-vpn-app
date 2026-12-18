@@ -282,7 +282,10 @@ class TunnelService : VpnService() {
             var settings = com.vlesscardvpn.tor.TorConnectionPolicy.runtime(
                 com.vlesscardvpn.tor.TorNetworkRecommendations.apply(st.settings, Net.family(network)))
             val automatic = settings.mode == Mode.AUTO
-            var selected = st.selected.filter(com.vlesscardvpn.core.AutoEligibility::allowed)
+            var selected = st.selected.filter { com.vlesscardvpn.core.AutoEligibility.selectable(it, automatic) }
+            if (!automatic && settings.tunnelOnly && selected.isEmpty()) {
+                error("Строгий маршрут: выберите сервер вручную или включите Авто")
+            }
             if (selected.isEmpty()) {
                 // Nothing chosen: take the best servers that passed the last test.
                 val candidates = Actions.preferred(st, st.servers.filter { st.state(it).works })
@@ -294,10 +297,13 @@ class TunnelService : VpnService() {
             if (settings.mode == Mode.AUTO) {
                 // Stable single-primary Auto: keep verified alternatives out of the active balancer.
                 // A native app no longer gets a different exit on every new connection.
+                val now = System.currentTimeMillis()
+                val gaming = com.vlesscardvpn.core.GameSession.active()
                 val candidates = Actions.preferred(st, (selected + st.servers.filter { st.state(it).works }).distinctBy { it.id })
-                val usable = com.vlesscardvpn.core.AutoEligibility.servicePool(candidates,{st.state(it)},network,System.currentTimeMillis())
-                selected = com.vlesscardvpn.core.AutoEligibility.connectedPool(usable,{st.state(it)},network,
-                    System.currentTimeMillis(),com.vlesscardvpn.core.GameSession.active())
+                val selectedIds = selected.mapTo(hashSetOf()) { it.id }
+                val chosen = candidates.filter { it.id in selectedIds }
+                selected = com.vlesscardvpn.core.AutoEligibility.connectedPool(chosen, st::state, network, now, gaming)
+                    .ifEmpty { com.vlesscardvpn.core.AutoEligibility.connectedPool(candidates, st::state, network, now, gaming) }
                 settings = settings.copy(mode = Mode.SERVERS)
             }
             // Xray round-robin treats an outbound with no observation yet as alive.
@@ -381,7 +387,7 @@ class TunnelService : VpnService() {
                 com.vlesscardvpn.tor.TorCard.requireOwnedOrFree()
             }
             val config = XrayConfigBuilder.vpnConfig(used, settings, bdPort, socks, set.ports,
-                listen = "0.0.0.0", httpPort = if (proxy) settings.httpPort else null, warpHop = warpHop,
+                listen = if (proxy && settings.lanShare) "0.0.0.0" else "127.0.0.1", httpPort = if (proxy) settings.httpPort else null, warpHop = warpHop,
                 heavy = XrayConfigBuilder.heavyOf(used.map { if (automatic) com.vlesscardvpn.core.ServerChoice.measuredSpeed(st.state(it.first),network,System.currentTimeMillis()) else st.state(it.first).kbps },
                     used.map { if (automatic && com.vlesscardvpn.core.AutoEligibility.serviceRank(st.state(it.first),network,System.currentTimeMillis()) == 1) null else st.state(it.first).ytOk }),
                 serviceRoutes = if (measuredChain == null) com.vlesscardvpn.core.ServiceRoutes.snapshot(network, android.os.SystemClock.elapsedRealtime()) else emptyMap(),
@@ -449,7 +455,8 @@ class TunnelService : VpnService() {
             if (!keepTun) { com.vlesscardvpn.core.Traffic.start(); Tunnel.rx0 = android.net.TrafficStats.getUidRxBytes(android.os.Process.myUid()); Tunnel.tx0 = android.net.TrafficStats.getUidTxBytes(android.os.Process.myUid()) }
             if (!keepTun) com.vlesscardvpn.core.SessionMeter.reset()
             connectedElapsed = android.os.SystemClock.elapsedRealtime()
-            Tunnel.status.value = Tunnel.Status(Tunnel.State.CONNECTED, "Подключено", route, "Проверяю интернет…", null, since)
+            Tunnel.status.value = Tunnel.Status(Tunnel.State.CONNECTED, "Подключено", route, "Проверяю интернет…", null, since,
+                privacy = com.vlesscardvpn.core.RoutePrivacy.from(settings))
             watchScreen()
             foreground(if (settings.quietNotification) "Активно" else "Подключено · $route")
             connectPhase = "notification"

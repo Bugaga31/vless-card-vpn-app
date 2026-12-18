@@ -32,7 +32,12 @@ class PowerRoutingR192Test {
  @Test fun unrelatedForceVpnKeepsWhitelist() {assertTrue(RuWhitelistPolicy.domains(Settings(alwaysVpn=listOf("example.org"))).contains("yandex.ru"))}
  @Test fun directRuleHasOnlyCuratedDomains() {assertEquals(RuWhitelistPolicy.rules(Settings()),direct().single().getJSONArray("domain").let {a->(0 until a.length()).map {a.getString(it)}})}
  @Test fun ruUdpAndTcpAreDirect() {assertEquals("tcp,udp",direct().single().getString("network"));assertTrue(config().getJSONArray("inbounds").getJSONObject(0).getJSONObject("sniffing").getJSONArray("destOverride").toString().contains("quic"))}
- @Test fun ruRulePrecedesGlobalQuicBlock() {val r=rules();assertTrue(r.indexOfFirst {it.has("domain")&&it.optString("outboundTag")=="direct"}<r.indexOfFirst {it.optString("network")=="udp"&&it.optString("port")=="443"&&it.optString("outboundTag")=="block"&&!it.has("domain")})}
+ @Test fun ruQuicExceptionPrecedesTunneledQuic() {
+     val r=rules()
+     val direct=r.indexOfFirst {it.has("domain") && it.optString("outboundTag")=="direct" && it.optString("port")=="443"}
+     val tunneled=r.indexOfFirst {it.optString("network")=="udp" && it.optString("port")=="443" && it.optString("outboundTag")=="proxy-0" && !it.has("domain")}
+     assertTrue(direct>=0 && direct<tunneled)
+ }
  @Test fun foreignCatchAllStillUsesServer() {assertEquals("proxy-0",rules().last().getString("outboundTag"))}
  @Test fun dnsBypassNeverGlobalFallback() {val d=scopedDns().single();assertTrue(d.getBoolean("skipFallback"));assertEquals(53,d.getInt("port"));assertEquals(RuWhitelistPolicy.rules(Settings()).size,d.getJSONArray("domains").length())}
  @Test fun unrelatedDnsStillEncryptedThroughServer() {val r=rules();val allDns=r.first {it.has("inboundTag")&&it.getJSONArray("inboundTag").toString().contains("dns-module")&&!it.has("ip")};assertEquals("proxy-0",allDns.getString("outboundTag"));val a=config().getJSONObject("dns").getJSONArray("servers");for(i in 0..2) assertTrue(a.getJSONObject(i).getString("address").startsWith("https://"))}

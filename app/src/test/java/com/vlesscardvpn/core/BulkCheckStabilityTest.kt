@@ -17,11 +17,11 @@ class BulkCheckStabilityTest {
             val s = Settings.fromJson(Settings(probeParallel=5,bulkTcpParallel=n).toJson())
             assertEquals(n,s.bulkTcpParallel); assertEquals(5,s.probeParallel)
         }
-        assertEquals(250,Settings.fromJson(JSONObject()).bulkTcpParallel)
+        assertEquals(4000,Settings.fromJson(JSONObject()).bulkTcpParallel)
         assertEquals(1024L,BulkTcpCapacity.parseSoftLimit(sequenceOf("Max open files            1024                 4096 files")))
         assertEquals(Long.MAX_VALUE,BulkTcpCapacity.parseSoftLimit(sequenceOf("Max open files unlimited unlimited files")))
         assertNull(BulkTcpCapacity.parseSoftLimit(sequenceOf("no limit available")))
-        assertEquals(250,BulkTcpCapacity.normalize(1001))
+        assertEquals(4000,BulkTcpCapacity.normalize(1001))
         assertEquals(1000,BulkTcpCapacity.limit(1000,4096,100,false))
         assertEquals(796,BulkTcpCapacity.limit(1000,1024,100,false))
         assertEquals(64,BulkTcpCapacity.limit(1000,4096,100,true))

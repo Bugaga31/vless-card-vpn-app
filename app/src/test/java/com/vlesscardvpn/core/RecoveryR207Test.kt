@@ -29,13 +29,13 @@ class RecoveryR207Test {
  @Test fun boundedToTwenty(){val m=WarmReserveMemory();val all=(0..20).map {a.copy(address="s$it.invalid")};all.forEach {m.record(path,it,"m",context(),1000)};val got=get(m,s=all);assertEquals(20,got.size);assertFalse(all.first() in got)}
  @Test fun repeatedProofDoesNotGrowPool(){val m=memory();repeat(30){m.record(path,a,"m",context(),1000)};assertEquals(1,get(m).size)}
  @Test fun refreshedProofGetsNewDeadline(){val m=memory();m.record(path,a,"m",context(),50000);assertEquals(listOf(a),get(m,at=100000))}
- @Test fun ecoCannotDelayAutoWatchdog(){val p=PowerPolicy.evaluate(PowerPolicy.Input(0,battery=80),PowerPolicy.Options(profile="eco"));assertEquals(15000L,VpnRecoveryPolicy.watchPeriod(p.healthyMs,true));assertFalse(p.allowed);assertTrue(p.allowReserve)}
- @Test fun saverCannotDelayAutoWatchdog(){val p=PowerPolicy.evaluate(PowerPolicy.Input(0,battery=80,saver=true),PowerPolicy.Options());assertEquals(15000L,VpnRecoveryPolicy.watchPeriod(p.healthyMs,true))}
+ @Test fun ecoCannotDelayAutoWatchdog(){val p=PowerPolicy.evaluate(PowerPolicy.Input(0,battery=80),PowerPolicy.Options(profile="eco"));assertEquals(10000L,VpnRecoveryPolicy.watchPeriod(p.healthyMs,true));assertFalse(p.allowed);assertTrue(p.allowReserve)}
+ @Test fun saverCannotDelayAutoWatchdog(){val p=PowerPolicy.evaluate(PowerPolicy.Input(0,battery=80,saver=true),PowerPolicy.Options());assertEquals(10000L,VpnRecoveryPolicy.watchPeriod(p.healthyMs,true))}
  @Test fun nonAutoCadenceUnchanged(){assertEquals(90000L,VpnRecoveryPolicy.watchPeriod(90000,false))}
- @Test fun idleCadenceCannotBeForcedBackToThreeSeconds(){assertEquals(6000L,VpnRecoveryPolicy.watchPeriod(3000,true))}
- @Test fun invalidWatchPeriodBounded(){assertEquals(6000L,VpnRecoveryPolicy.watchPeriod(-1,true))}
+ @Test fun idleCadenceCannotBeForcedBackToThreeSeconds(){assertEquals(4000L,VpnRecoveryPolicy.watchPeriod(3000,true))}
+ @Test fun invalidWatchPeriodBounded(){assertEquals(4000L,VpnRecoveryPolicy.watchPeriod(-1,true))}
  @Test fun retryOneSecondIsNotThirtySeconds(){assertEquals(1000L,VpnRecoveryPolicy.RETRY_MS)}
- @Test fun blockedOptionalScoutRechecksInFiveSeconds(){assertEquals(5000L,VpnRecoveryPolicy.RESERVE_RETRY_MS)}
+ @Test fun blockedOptionalScoutRechecksInThreeSeconds(){assertEquals(3000L,VpnRecoveryPolicy.RESERVE_RETRY_MS)}
  @Test fun activeCallProtectsHealthyNotBrokenRoute(){assertTrue(VoiceCallPolicy.deferRepair(true,4));assertFalse(VoiceCallPolicy.deferRepair(true,5))}
  @Test fun heavyHeatSafetyStillWins(){val p=PowerPolicy.evaluate(PowerPolicy.Input(0,temp=46.0),PowerPolicy.Options());assertFalse(p.allowReserve);assertFalse(p.allowed)}
  @Test fun optionalRefillFifteenSeconds(){val k="r207-fast";assertTrue(ReserveBudget.take(k,1000,15000));assertTrue(ReserveBudget.take(k,1000,15000));assertFalse(ReserveBudget.take(k,15999,15000));assertTrue(ReserveBudget.take(k,16000,15000))}

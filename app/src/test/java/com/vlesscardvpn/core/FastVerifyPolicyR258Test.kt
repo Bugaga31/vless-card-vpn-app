@@ -13,5 +13,5 @@ class FastVerifyPolicyR258Test {
         assertEquals(FastVerifyPolicy.FALLBACK_BUDGET_MS, FastVerifyPolicy.budget(null))
         assertEquals(FastVerifyPolicy.FALLBACK_BUDGET_MS, FastVerifyPolicy.budget(-1L))
     }
-    @Test fun retryIsCalmButNotSlow() { assertEquals(1500L, FastVerifyPolicy.RETRY_MS) }
+    @Test fun retryIsCalmButNotSlow() { assertEquals(1000L, FastVerifyPolicy.RETRY_MS) }
 }

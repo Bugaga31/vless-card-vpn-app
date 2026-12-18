@@ -28,14 +28,14 @@ class RequestedSubscriptionsR178Test {
         val manual = "https://example.invalid/personal"
         val old = Settings(rev = 78, subscriptions = listOf(manual), autoUpdateSubs = false)
         val next = Settings.migrate(old)
-        assertEquals(listOf(manual, Subs.OVI_FULL), next.subscriptions)
+        assertEquals(listOf(manual, Subs.OVI_FULL, Subs.VVG0, Subs.LVPN_RE, Subs.TAHERI_MIX), next.subscriptions)
         assertFalse(next.autoUpdateSubs)
         assertEquals(Settings.REV, next.rev)
         assertEquals(next, Settings.migrate(next))
     }
     @Test fun upgradeDoesNotDuplicateFullAndRespectsLaterRemoval() {
         val next = Settings.migrate(Settings(rev = 78, subscriptions = listOf(Subs.OVI_FULL)))
-        assertEquals(listOf(Subs.OVI_FULL), next.subscriptions)
+        assertEquals(listOf(Subs.OVI_FULL, Subs.VVG0, Subs.LVPN_RE, Subs.TAHERI_MIX), next.subscriptions)
         val removed = next.copy(subscriptions = emptyList())
         assertEquals(removed, Settings.migrate(removed))
     }

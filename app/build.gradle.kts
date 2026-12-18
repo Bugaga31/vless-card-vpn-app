@@ -10,7 +10,8 @@ plugins {
 // Build 111 = «1.2.0», 112 = 1.2.1, …; 101-110 = 1.1.0-1.1.9; up to 100 — 1.0.<n>. The workflow names the tag the same way.
 // v2: build 500 = «2.0.0», 501 = 2.0.1, …; 111-499 keep the 1.x mapping for old tags.
 fun versionOf(n: Int) = if (n >= 500) "2.0.${n - 500}" else if (n > 110) "1.2.${n - 111}" else if (n > 100) "1.1.${n - 101}" else "1.0.$n"
-val releaseNumber = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull() ?: 59
+val standalonePreview = providers.gradleProperty("standalonePreview").orNull == "true"
+val releaseNumber = if (standalonePreview) 503 else providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull() ?: 503
 val betaPreview = providers.gradleProperty("betaPreview").orNull == "true"
 // Release universal APK must run native x86 on CI, not translate Go/ARM system-register instructions.
 // Dedicated arm64 split stays small. Legacy ARM-only builds remain available explicitly.
@@ -116,12 +117,13 @@ android {
     namespace = "com.vlesscardvpn"
     compileSdk = 34
     defaultConfig {
-        applicationId = if (betaPreview) "com.vlesscardvpn.beta2" else "com.vlesscardvpn"
-        manifestPlaceholders["vpnAppLabel"] = if (betaPreview) "VLESS Card · Beta" else "VLESS Card"
+        applicationId = if (standalonePreview) "com.vlesscardvpn.preview503" else if (betaPreview) "com.vlesscardvpn.beta2" else "com.vlesscardvpn"
+        manifestPlaceholders["vpnAppLabel"] = if (standalonePreview) "VLESS Card Preview" else if (betaPreview) "VLESS Card · Beta" else "VLESS Card"
         minSdk = 24
         targetSdk = 34
         versionCode = releaseNumber
-        versionName = versionOf(releaseNumber)
+        versionName = versionOf(releaseNumber) + if (standalonePreview) "-preview" else ""
+        buildConfigField("boolean", "STANDALONE_PREVIEW", standalonePreview.toString())
         // No shared privileged credential in distributable APKs. Reports need a future server-side intake.
         buildConfigField("String", "REPORT_KEY", "\"\"")
         // AGP forbids ndk.abiFilters together with ABI splits, so the split block carries the same list.

@@ -24,6 +24,8 @@ data class Settings(
     val bulkTcpParallel: Int = com.vlesscardvpn.core.BulkTcpCapacity.DEFAULT,
     val autoLatencyMinMs: Int = 100,
     val autoLatencyMaxMs: Int = com.vlesscardvpn.core.AutoLatencyRange.DEFAULT_MAX,
+    /** Suppress direct routes without erasing saved exceptions and resolver preferences. */
+    val tunnelOnly: Boolean = false,
     val ruDirect: Boolean = false,
     val ruWhitelist: Boolean = true,
     val ruAllDirect: Boolean = false,
@@ -192,7 +194,7 @@ data class Settings(
         .put("probeParallel", com.vlesscardvpn.core.ProbeConcurrencyPolicy.normalize(probeParallel))
         .put("bulkTcpParallel", com.vlesscardvpn.core.BulkTcpCapacity.normalize(bulkTcpParallel))
         .put("autoLatencyMinMs", autoLatencyMinMs).put("autoLatencyMaxMs", autoLatencyMaxMs).put("autoLatencyPresetVersion", com.vlesscardvpn.core.AutoLatencyRange.PRESET_VERSION)
-        .put("ruAllDirect", ruAllDirect).put("ruWhitelist", ruWhitelist).put("ruDirect", ruDirect).put("blockAds", blockAds).put("blockTrackers", blockTrackers).put("byeDpiArgs", byeDpiArgs).put("byeDpiSni", byeDpiSni)
+        .put("tunnelOnly", tunnelOnly).put("ruAllDirect", ruAllDirect).put("ruWhitelist", ruWhitelist).put("ruDirect", ruDirect).put("blockAds", blockAds).put("blockTrackers", blockTrackers).put("byeDpiArgs", byeDpiArgs).put("byeDpiSni", byeDpiSni)
         .put("hybridDomains", JSONArray(hybridDomains)).put("testUrl", testUrl).put("dnsUrl", dnsUrl).put("dnsAuto", dnsAuto)
         .put("subscriptions", JSONArray(subscriptions))
         .put("dpiStrategy", dpiStrategy).put("dpiRemembered", JSONObject(dpiRemembered as Map<*, *>))
@@ -217,7 +219,7 @@ data class Settings(
         /** "https://www.Site.com/path" → "site.com"; null when it is not a domain. */
         fun host(input: String): String? = input.trim().lowercase().substringAfter("://").substringBefore('/').substringBefore('?')
             .substringBefore(':').removePrefix("www.").trim('.').takeIf { Regex("^[a-z0-9а-яё-]+(\\.[a-z0-9а-яё-]+)+$").matches(it) }
-        const val REV = 84
+        const val REV = 85
         /** YouTube video, pictures and player — what «Умный YouTube» sends through the DPI bypass. */
         val YT_DOMAINS = listOf("geosite:youtube", "domain:googlevideo.com", "domain:ytimg.com", "domain:ggpht.com", "domain:youtu.be", "domain:youtube.com")
         /**
@@ -258,6 +260,9 @@ data class Settings(
             if (s.rev < 84) s = s.copy(
                 probeParallel = if (s.probeParallel == 40) 80 else s.probeParallel,
                 bulkTcpParallel = if (s.bulkTcpParallel == 2000) 4000 else s.bulkTcpParallel)
+            if (s.rev < 85) s = s.copy(
+                subscriptions = s.subscriptions.map(Subs::currentSource).distinct(),
+                subInfo = s.subInfo.mapKeys { Subs.currentSource(it.key) })
             return if (s.rev >= REV) s else s.copy(rev = REV)
         }
         const val DPI_AUTO = "auto"
@@ -285,6 +290,7 @@ data class Settings(
                 bulkTcpParallel = com.vlesscardvpn.core.BulkTcpCapacity.normalize(o.optInt("bulkTcpParallel", com.vlesscardvpn.core.BulkTcpCapacity.DEFAULT)),
                 autoLatencyMinMs = latency.min,
                 autoLatencyMaxMs = latency.max,
+                tunnelOnly = o.optBoolean("tunnelOnly", false),
                 ruAllDirect = o.optBoolean("ruAllDirect", d.ruAllDirect), ruWhitelist = o.optBoolean("ruWhitelist", d.ruWhitelist), ruDirect = o.optBoolean("ruDirect", d.ruDirect), blockAds = o.optBoolean("blockAds", d.blockAds), blockTrackers = o.optBoolean("blockTrackers", d.blockTrackers),
                 byeDpiArgs = o.optString("byeDpiArgs", d.byeDpiArgs), byeDpiSni = o.optString("byeDpiSni", d.byeDpiSni),
                 hybridDomains = list("hybridDomains", d.hybridDomains), testUrl = o.optString("testUrl", d.testUrl),

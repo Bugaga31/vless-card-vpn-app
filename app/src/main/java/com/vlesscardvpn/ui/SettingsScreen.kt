@@ -48,11 +48,12 @@ fun SettingsScreen(openAssistant: () -> Unit = {}) {
         Text("Настройки", fontSize = 30.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 8.dp))
         val storageError by Store.storageError.collectAsState()
         if (storageError.isNotEmpty()) Text(storageError, color = Bad, fontSize = 13.sp)
-        RuWhitelistCard(s, onGeoChange = { enabled -> set { it.copy(ruAllDirect = enabled) } }) { enabled -> set { it.copy(ruWhitelist = enabled) } }
-        Group("Белые списки оператора") {
+        RuWhitelistCard(s, onStrict = { enabled -> set { it.copy(tunnelOnly = enabled) } },
+            onGeoChange = { enabled -> set { it.copy(ruAllDirect = enabled) } }) { enabled -> set { it.copy(ruWhitelist = enabled) } }
+        Group("Доступность сайтов") {
             val wl by com.vlesscardvpn.core.Whitelist.last.collectAsState()
             val sc = rememberCoroutineScope(); var checking by remember { mutableStateOf(false) }
-            Hint(wl?.let { com.vlesscardvpn.core.Whitelist.report(it) } ?: "Проверяет напрямую (мимо VPN), открываются ли только разрешённые сайты — так понятно, какие способы обхода вообще могут работать в этой сети. На мобильном автопилот проверяет сам при смене сети.")
+            Hint(wl?.let { com.vlesscardvpn.core.Whitelist.report(it) } ?: "Проверяет доступ к трём группам сайтов через подключённый маршрут. Ограничения самого оператора эта проверка не определяет.")
             Button(onClick = { checking = true; sc.launch { com.vlesscardvpn.core.Whitelist.check(); checking = false } }, enabled = !checking, modifier = Modifier.fillMaxWidth()) {
                 Text(if (checking) "Проверяю…" else "Проверить сеть")
             }
@@ -68,8 +69,8 @@ fun SettingsScreen(openAssistant: () -> Unit = {}) {
             }
         }
         Group("Видимость для провайдера") {
-            Hint("VPN шифрует содержимое, но провайдер видит IP первого узла, время и объём соединения. TLS-маскировка не скрывает зарубежный IP и не гарантирует нераспознаваемость VPN. Российский вход с зарубежным выходом требует отдельной проверенной цепочки; здесь автоматически не включается.")
-            if(s.ruWhitelist || s.ruAllDirect) Hint("RU-исключения включены: соответствующие прямые соединения и обычные DNS видны провайдеру. Расширение RU-списка — не маскировка зарубежного трафика.")
+            Hint("Провайдер видит IP первого узла, время и объём данных. Даже строгий маршрут не скрывает страну этого IP и не меняет тариф. Установка связи, поиск серверов и часть служебных запросов могут идти вне VPN. При обрыве используйте системную блокировку соединений без VPN.")
+            if(!s.tunnelOnly && !s.torAll && (s.ruWhitelist || s.ruAllDirect)) Hint("RU-исключения включены: соответствующие прямые соединения и обычные DNS видны провайдеру. Расширение RU-списка — не маскировка зарубежного трафика.")
         }
         Group("Защита данных") {
             Hint(if (com.vlesscardvpn.BuildConfig.DEBUG) "Отладочная сборка: state.json не зашифрован для тестов. Для повседневного использования установите подписанный релиз."
@@ -90,7 +91,7 @@ fun SettingsScreen(openAssistant: () -> Unit = {}) {
             val publicStatus by com.vlesscardvpn.core.CloudSpeed.status.collectAsState()
             Text(publicStatus, fontSize = 12.sp)
             OutlinedButton(onClick = { com.vlesscardvpn.core.Actions.refreshPublicCloud() }, enabled = ron) { Text("Обновить публичные подсказки") }
-            OutlinedButton(onClick = { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/Bugaga31/vless-card-vpn/blob/servers/devices.md"))) } }) { Text("Сводка устройств в облаке") }
+            OutlinedButton(onClick = { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/Bugaga31/vless-card-vpn-app/blob/servers/devices.md"))) } }) { Text("Сводка устройств в облаке") }
             if (!com.vlesscardvpn.core.Report.available()) Text("В этой сборке отправка отчётов отключена — только приём общего облака.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             com.vlesscardvpn.core.Report.lastText(rctx).takeIf { it.isNotEmpty() }?.let { Text(it, fontSize = 12.sp) }
         }
@@ -116,7 +117,11 @@ fun SettingsScreen(openAssistant: () -> Unit = {}) {
                 if (on) TextButton(onClick = { com.vlesscardvpn.core.CloudSync.forget(cctx); on = false }) { Text("Отключить") }
             }
         }
-        Group("Обновление") {
+        if (com.vlesscardvpn.BuildConfig.STANDALONE_PREVIEW) {
+            Group("VLESS Card Preview") {
+                Hint("Отдельная тестовая сборка. Стабильная версия и её настройки остаются на телефоне. Обновления из основного канала отключены.")
+            }
+        } else Group("Обновление") {
             val upd by com.vlesscardvpn.core.Updater.state.collectAsState()
             val uctx = androidx.compose.ui.platform.LocalContext.current
             Text("Версия ${com.vlesscardvpn.BuildConfig.VERSION_NAME}. Новые версии проверяются при запуске и фоновой задачей Android примерно раз в час. APK скачивается в сети без тарификации, установка — только с вашим подтверждением. Android может отложить фоновую задачу.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -188,7 +193,7 @@ fun SettingsScreen(openAssistant: () -> Unit = {}) {
             OutlinedTextField(port, { v -> port = v.filter { it.isDigit() }.take(5); port.toIntOrNull()?.takeIf { it in 1024..65535 }?.let { p -> set { it.copy(socksPort = p) } } },
                 label = { Text("Порт SOCKS 127.0.0.1 (без пароля)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         }
-        Hint("Прямые исключения, прокси без VPN и самостоятельный ByeDPI отключены. Все приложения и внешний интернет идут через VLESS; STUN/QUIC не блокируются, чтобы не мешать звонкам.")
+        Hint("Проверьте правила вверху экрана. Изменения маршрута вступают в силу после переподключения.")
         OutlinedButton(onClick = { set { it.copy(stealthSocks = true, randomTun = true, autoHeal = true, maskEvolution = true) } }) {
             Text("Включить безопасную маскировку")
         }
@@ -350,9 +355,11 @@ fun SettingsScreen(openAssistant: () -> Unit = {}) {
 
         }
         Group("DNS через туннель") {
+        if (s.tunnelOnly) Hint("В строгом режиме действуют только зашифрованные DNS через VPN. Ручной выбор сохранён.") else {
         Toggle("Автовыбор DNS", "Первый успешный ответ от трёх шифрованных DNS через туннель. RU-DNS для прямых сайтов настраивается отдельно.", s.dnsAuto) { v -> set { it.copy(dnsAuto = v) } }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Settings.DNS_PRESETS.forEach { (n, u) -> FilterChip(selected = !s.dnsAuto && s.dnsUrl == u, onClick = { set { it.copy(dnsUrl = u, dnsAuto = false) } }, label = { Text(n) }) }
+        }
         }
 
         }

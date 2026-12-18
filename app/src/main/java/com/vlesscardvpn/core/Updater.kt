@@ -21,7 +21,7 @@ import java.util.concurrent.TimeUnit
  * (an app may never install silently). Downloads directly, and through the running VPN if GitHub is slow/blocked.
  */
 object Updater {
-    const val REPO = "Bugaga31/vless-card-vpn"
+    const val REPO = "Bugaga31/vless-card-vpn-app"
     data class State(val latest: String = "", val code: Int = 0, val notes: String = "", val busy: Boolean = false, val text: String = "")
     val state = MutableStateFlow(State())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -34,7 +34,14 @@ object Updater {
     /** "v1.1.4" → 105, "v1.0.99" → 99 (same numbering as the build: 1.1.x = 101 + x). */
     fun codeOf(tag: String): Int = UpdatePolicy.codeOf(tag)
 
-    fun apkName(tag: String, arm64: Boolean) = "VLESS-Card-Beta-${tag.removePrefix("v")}" + (if (arm64) "-arm64" else "") + ".apk"
+    fun apkName(tag: String, arm64: Boolean): String {
+        val version = tag.removePrefix("v")
+        if (version.startsWith("2.0.")) {
+            val abi = if (arm64) "arm64-v8a" else "universal"
+            return "vless-card-vpn-$version-$abi.apk"
+        }
+        return "VLESS-Card-Beta-$version" + (if (arm64) "-arm64" else "") + ".apk"
+    }
 
     private fun client(viaVpn: Boolean): OkHttpClient {
         val b = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).callTimeout(10, TimeUnit.MINUTES).followRedirects(true)
@@ -42,8 +49,13 @@ object Updater {
         return b.build()
     }
 
-    private fun <T> anyPath(block: (OkHttpClient) -> T): T =
-        try { block(client(false)) } catch (e: Exception) { if (e is CancellationException) throw e; if (Tunnel.socks != null && e is java.io.IOException) block(client(true)) else throw e }
+    private fun <T> anyPath(block: (OkHttpClient) -> T): T {
+        if (RoutePrivacy.required()) return block(RoutePrivacy.throughTunnel(client(false)))
+        return try { block(client(false)) } catch (e: java.io.IOException) {
+            if (Tunnel.socks == null) throw e
+            block(client(true))
+        }
+    }
 
     fun autoDownload(ctx: Context) = ctx.getSharedPreferences("apk_updates", 0).getBoolean("auto", true)
     fun setAutoDownload(ctx: Context, enabled: Boolean) {
@@ -53,6 +65,7 @@ object Updater {
         if (enabled) check(ctx = ctx)
     }
     fun schedule(ctx: Context) {
+        if (com.vlesscardvpn.BuildConfig.STANDALONE_PREVIEW) return
         val js = ctx.getSystemService(Context.JOB_SCHEDULER_SERVICE) as android.app.job.JobScheduler
         if (!autoDownload(ctx)) { js.cancel(13901); return }
         val job = android.app.job.JobInfo.Builder(13901, android.content.ComponentName(ctx, UpdateJob::class.java))
@@ -64,6 +77,7 @@ object Updater {
 
     /** Checks at most hourly unless [force]; known updates retry prefetch when Wi-Fi becomes available. */
     @Synchronized fun check(force: Boolean = false, ctx: Context? = null): Job? {
+        if (com.vlesscardvpn.BuildConfig.STANDALONE_PREVIEW) return null
         val now = System.currentTimeMillis()
         if (checking || state.value.busy) return null
         if (!force && !UpdatePolicy.checkDue(now, lastCheck, lastAttempt)) return ctx?.let { prefetch(it.applicationContext) }
@@ -77,7 +91,7 @@ object Updater {
                         if (!r.isSuccessful) throw java.io.IOException("GitHub ответил ${r.code}")
                         String(r.body!!.byteStream().use { BoundedInput.read(it, 512 * 1024) }) } }
                 val o = org.json.JSONObject(body)
-                val tag = o.getString("tag_name")
+                val tag = o.getString("tag_name").trim()
                 val code = codeOf(tag)
                 require(code > 0 && !o.optBoolean("draft") && !o.optBoolean("prerelease")) { "Некорректная версия релиза" }
                 lastCheck = now
@@ -121,7 +135,8 @@ object Updater {
         require(codeOf(tag) == s.code && s.code > com.vlesscardvpn.BuildConfig.VERSION_CODE)
         val name = apkName(tag, arm64)
         val base = "https://github.com/$REPO/releases/download/$tag/"
-        val manifest = anyPath { c -> c.newCall(Request.Builder().url(base + "SHA256SUMS-Beta.txt").build()).execute().use { r ->
+        val sums = if (tag.startsWith("v2.0.")) "SHA256SUMS.txt" else "SHA256SUMS-Beta.txt"
+        val manifest = anyPath { c -> c.newCall(Request.Builder().url(base + sums).build()).execute().use { r ->
             if (!r.isSuccessful) throw java.io.IOException("Нет контрольных сумм: ${r.code}")
             String(r.body!!.byteStream().use { BoundedInput.read(it, 64 * 1024) }) } }
         val sha = UpdatePolicy.checksum(manifest, name)

@@ -224,11 +224,15 @@ object XrayConfigBuilder {
     fun vpnConfig(servers: List<Pair<Server, Mask?>>, settings0: Settings, byeDpiPort: Int?, socks: SocksAuth = SocksAuth(settings0.socksPort),
                   dpiPorts: Map<String, Int> = emptyMap(), listen: String = "127.0.0.1", httpPort: Int? = null, warpHop: Server? = null,
                   heavy: Set<Int> = emptySet(), serviceRoutes: Map<String, List<String>> = emptyMap(), quietLogs: Boolean = false, downloadSpeeds: List<Int> = emptyList(), downloadLatencies: List<Int> = emptyList(), serverViaTor: Set<String> = emptySet(), torUpstreamPort: Int = com.vlesscardvpn.tor.TorCard.DEFAULT_UPSTREAM_PORT, torPtUpstreamPort: Int = com.vlesscardvpn.tor.TorCard.DEFAULT_PT_UPSTREAM_PORT, torUpstreamIndex: Int = 0): String {
-        val settings = com.vlesscardvpn.core.ServerOnlyPolicy.normalize(settings0)
+        val normalized = com.vlesscardvpn.core.ServerOnlyPolicy.normalize(settings0)
+        val settings = if (normalized.tunnelOnly) normalized.copy(dnsAuto = true) else normalized
         require(servers.isNotEmpty()) { "Для VPN нужен рабочий VLESS-сервер" }
         require(servers.all { com.vlesscardvpn.core.ServerOnlyPolicy.userRoute(it.first) }) { "Только удалённые VLESS/Xray-серверы могут передавать пользовательский трафик" }
         require(settings.mode in setOf(Mode.AUTO, Mode.SERVERS)) { "Режим без VLESS-сервера недоступен" }
         require(serverViaTor.isEmpty()) { "Tor must not dial a server through itself" }
+        // Old backups and callers may still request a network-facing proxy. Honour the effective policy only.
+        val localListen = if (settings.proxyOnly && settings.lanShare) listen else "127.0.0.1"
+        val httpInbound = httpPort?.takeIf { settings.proxyOnly }
         val torOn = torOn(settings)
         if (torOn) {
             val reserved = setOf(socks.port, settings.socksPort, settings.httpPort, com.vlesscardvpn.tor.TorCard.DEFAULT_SOCKS_PORT, com.vlesscardvpn.tor.TorCard.DEFAULT_CONTROL_PORT)
@@ -247,10 +251,10 @@ object XrayConfigBuilder {
         // whenever it flows, so domain rules (RU exception, ads, services) apply to those UDP flows too.
         val quicTunneled = !(settings.torAll && torOn)
         fun sniff() = JSONObject().put("enabled", true).put("destOverride", JSONArray(com.vlesscardvpn.core.TransportPolicy.sniff(!settings.blockQuic || com.vlesscardvpn.core.RuWhitelistPolicy.rules(settings).isNotEmpty() || (settings.blockQuic && quicTunneled)))).put("routeOnly", true)
-        val inbounds = arr(JSONObject().put("tag", "socks").put("listen", listen).put("port", socks.port)
+        val inbounds = arr(JSONObject().put("tag", "socks").put("listen", localListen).put("port", socks.port)
             .put("protocol", "socks").put("settings", inSettings).put("sniffing", sniff()))
         // 1.2.180: httpPort was accepted but silently ignored — proxy mode showed an HTTP port nobody listened on
-        if (httpPort != null) inbounds.put(JSONObject().put("tag", "http").put("listen", listen).put("port", httpPort)
+        if (httpInbound != null) inbounds.put(JSONObject().put("tag", "http").put("listen", localListen).put("port", httpInbound)
             .put("protocol", "http").put("settings", JSONObject(inSettings.toString())).put("sniffing", sniff()))
         if (torOn) {
             inbounds.put(JSONObject().put("tag", TOR_UPLINK_INBOUND).put("listen", "127.0.0.1").put("port", torUpstreamPort)
@@ -264,7 +268,7 @@ object XrayConfigBuilder {
         servers.forEachIndexed { i, (s, m) ->
             outs.put(outbound(s, "$PROXY_PREFIX$i", resolveMask(m, byeDpiPort, dpiPorts), settings.mux))
         }
-        outs.put(JSONObject().put("tag", "direct").put("protocol", "freedom").put("settings", JSONObject().put("domainStrategy", "UseIPv4")))
+        if (!settings.tunnelOnly) outs.put(JSONObject().put("tag", "direct").put("protocol", "freedom").put("settings", JSONObject().put("domainStrategy", "UseIPv4")))
         if (torOn) outs.put(JSONObject().put("tag", TOR_TAG).put("protocol", "socks")
             .put("settings", JSONObject().put("servers", arr(JSONObject().put("address", "127.0.0.1").put("port", com.vlesscardvpn.tor.TorCard.DEFAULT_SOCKS_PORT)))))
         outs.put(JSONObject().put("tag", "block").put("protocol", "blackhole"))
@@ -315,13 +319,13 @@ object XrayConfigBuilder {
             .apply { if (settings.turbo) put("serveStale", true) })
 
         val rules = JSONArray()
-        rules.put(JSONObject().put("inboundTag", if (httpPort != null) arr("socks", "http") else arr("socks")).put("port", "53").put("outboundTag", "dns-out"))
+        rules.put(JSONObject().put("inboundTag", if (httpInbound != null) arr("socks", "http") else arr("socks")).put("port", "53").put("outboundTag", "dns-out"))
         if (torOn) rules.put(toTorUpstream(JSONObject().put("inboundTag", arr(TOR_UPLINK_INBOUND, TOR_PT_UPLINK_INBOUND))))
         if (ruRules.isNotEmpty()) rules.put(JSONObject().put("inboundTag", arr("dns-module"))
             .put("ip", arr(com.vlesscardvpn.core.RuWhitelistPolicy.DNS + "/32")).put("port", "53")
             .put("network", "tcp,udp").put("outboundTag", "direct"))
         rules.put(toMain(JSONObject().put("inboundTag", arr("dns-module"))))
-        rules.put(JSONObject().put("ip", arr("geoip:private")).put("outboundTag", "direct"))
+        rules.put(JSONObject().put("ip", arr("geoip:private")).put("outboundTag", if (settings.tunnelOnly) "block" else "direct"))
         rules.put(JSONObject().put("ip", arr("::/0")).put("outboundTag", "block"))
         // WebRTC/STUN would reveal the real address to websites; QUIC can't be desynced, so TCP+TLS is forced.
         if (settings.blockStun) rules.put(JSONObject().put("network", "udp").put("port", "3478,5349,19302-19309").put("outboundTag", "block"))
@@ -434,6 +438,11 @@ object XrayConfigBuilder {
             } else {
                 c.put("observatory", JSONObject().put("subjectSelector", arr(PROXY_PREFIX)).put("probeUrl", probe)
                     .put("probeInterval", com.vlesscardvpn.core.BatteryProbePolicy.interval(settings.powerProfile)).put("enableConcurrency", true))
+            }
+        }
+        if (settings.tunnelOnly) {
+            check((0 until rules.length()).none { rules.getJSONObject(it).optString("outboundTag") == "direct" }) {
+                "Прямой маршрут недопустим в строгом режиме"
             }
         }
         c.put("routing", routing)

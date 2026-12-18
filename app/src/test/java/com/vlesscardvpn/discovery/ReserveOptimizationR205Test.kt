@@ -33,5 +33,5 @@ class ReserveOptimizationR205Test {
  @Test fun protectedTrafficBlocksReserveAndSwitch(){assertFalse(plan(PowerPolicy.Input(now,battery=80,activeTraffic=true)).allowReserve);assertFalse(BackgroundReservePolicy.mayApply(true,true,false));assertTrue(BackgroundReservePolicy.mayApply(false,true,false))}
  @Test fun normalBackgroundPoolUnchanged(){assertEquals(ConnectPolicy.BACKGROUND,BackgroundReservePolicy.candidates(plan()))}
  @Test fun blockedOrDeferredWorkRechecksInFiveSeconds(){assertEquals(5000L,BackgroundReservePolicy.RETRY_MS)}
- @Test fun autoDoesNotBackOffToFiveMinutes(){for(calm in 0..3)assertEquals(30000L,BackgroundReservePolicy.next(true,calm));assertEquals(300000L,BackgroundReservePolicy.next(false,3))}
+ @Test fun autoDoesNotBackOffToFiveMinutes(){assertEquals(listOf(30000L,45000L,60000L,90000L),(0..3).map {BackgroundReservePolicy.next(true,it)});assertEquals(300000L,BackgroundReservePolicy.next(false,3))}
 }

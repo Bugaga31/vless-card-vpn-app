@@ -9,11 +9,12 @@ import org.junit.Test
 import java.io.File
 
 class NetworkValidationWakeTest {
-    @Test fun wakesOnlyOnSelectedNetworksValidationRecovery() {
+    @Test fun wakesOnEitherValidationEdgeOfTheSelectedNetwork() {
         val gate = NetworkValidationWake()
         assertFalse(gate.observe("wifi", "wifi", true)) // baseline isn't a recovery
         assertFalse(gate.observe("mobile", "wifi", false)) // ignore a background network
         assertFalse(gate.observe("wifi", "wifi", true))
+        assertTrue(gate.observe("wifi", "wifi", false))
         assertFalse(gate.observe("wifi", "wifi", false))
         assertFalse(gate.observe("mobile", "wifi", true))
         assertTrue(gate.observe("wifi", "wifi", true))

@@ -5,6 +5,14 @@ import com.vlesscardvpn.model.ServerState
 
 /** One stable primary; other measured routes stay as reserves, not random connection destinations. */
 object AutoPrimaryPolicy {
+    // A positive TCP hint breaks ties only within a pool that has passed the service checks.
+    // Unknowns (including UDP-based transports) remain eligible if no TCP hint succeeded.
+    fun startPool(verified: List<Server>, hints: Map<String, Int>): List<Server> {
+        val alive = verified.filter { (hints[it.id] ?: -1) > 0 }
+        return if (alive.isNotEmpty()) listOf(alive.minBy { hints.getValue(it.id) })
+            else verified.filter { hints[it.id] != 0 }
+    }
+
     fun choose(ranked: List<Server>, state: (Server) -> ServerState, net: String, now: Long, gaming: Boolean): List<Server> {
         val leader = ranked.firstOrNull() ?: return emptyList()
         val current = ranked.firstOrNull { state(it).selected } ?: return listOf(leader)

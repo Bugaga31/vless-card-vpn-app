@@ -29,8 +29,8 @@ object WatsonPolicy {
         return out
     }
     fun privacy(s:Settings):List<WatsonFinding> = buildList {
-        if(!s.torAll && s.ruWhitelist) add(WatsonFinding("ru_list","Включены прямые RU-исключения","Часть сервисных маршрутов и DNS может идти напрямую. Для строгого маршрута отключите RU-исключения и переподключитесь."))
-        if(!s.torAll && s.ruAllDirect) add(WatsonFinding("ru_all","RU-трафик направляется напрямую","Это осознанное исключение из VPN, а не весь трафик через туннель."))
+        if(!s.tunnelOnly && !s.torAll && s.ruWhitelist) add(WatsonFinding("ru_list","Включены прямые RU-исключения","Часть сервисных маршрутов и DNS может идти напрямую. Для строгого маршрута отключите RU-исключения и переподключитесь."))
+        if(!s.tunnelOnly && !s.torAll && s.ruAllDirect) add(WatsonFinding("ru_all","RU-трафик направляется напрямую","Это осознанное исключение из VPN, а не весь трафик через туннель."))
         add(WatsonFinding("lockdown","Блокировка без VPN: не проверена","В системных настройках VPN проверьте «Постоянный VPN» и «Блокировать соединения без VPN». Наличие этих настроек зависит от Android."))
         add(WatsonFinding("capture","DNS / IPv6 / смена сети: не подтверждено","Проверка настроек не заменяет измерение утечек на этом телефоне."))
         add(WatsonFinding("metadata","Невидимость провайдеру не гарантируется","IP первого узла, время и объём соединений остаются наблюдаемыми. TLS/REALITY не обещают невидимость VPN."))

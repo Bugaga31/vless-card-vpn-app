@@ -23,7 +23,7 @@ class RuGeoR204Test {
  @Test fun broadTldsAreExplicitOptIn(){assertTrue("domain:ru" in RuGeoPolicy.domains(on));assertTrue(RuGeoPolicy.domains(Settings()).isEmpty());assertTrue(RuGeoPolicy.domains(on.copy(torRouting=true,services=listOf("youtube"))).isEmpty())}
  @Test fun exactSharedCdnHostIsNotWildcard(){val d=RuGeoPolicy.domains(on);assertTrue("full:kp-config-smart-tv.akamaized.net" in d);assertFalse("domain:akamaized.net" in d)}
  @Test fun offHasNoIpRules(){assertTrue(RuGeoPolicy.ips(Settings()).isEmpty());assertEquals(-1,ipIndex(rules(Settings())))}
- @Test fun torAllKeepsRussianIpsDirect(){val s=on.copy(torAll=true);assertTrue(RuGeoPolicy.ips(s).isNotEmpty());assertTrue(ipIndex(rules(s))>=0)}
+ @Test fun torAllSuspendsRussianDirectRules(){val s=on.copy(torAll=true);assertTrue(RuGeoPolicy.ips(s).isEmpty());assertEquals(-1,ipIndex(rules(s)));assertTrue(RuWhitelistPolicy.rules(s).isEmpty())}
  @Test fun whitelistAndBroadModeIndependent(){assertTrue(RuGeoPolicy.domains(on.copy(ruWhitelist=false)).isNotEmpty());assertFalse(RuWhitelistPolicy.rules(Settings()).isEmpty())}
  @Test fun forceVpnTldRemovedFromDirectDns(){val d=RuGeoPolicy.domains(on.copy(alwaysVpn=listOf("private.example.ru")));assertFalse("domain:ru" in d);assertTrue("domain:su" in d)}
  @Test fun forceVpnExactRemoved(){val d=RuGeoPolicy.domains(on.copy(alwaysVpn=listOf("kp-config-smart-tv.akamaized.net")));assertFalse("full:kp-config-smart-tv.akamaized.net" in d)}
@@ -32,7 +32,7 @@ class RuGeoR204Test {
  @Test fun ipOnDemandOnlyWhenOptedIn(){assertEquals("IPOnDemand",config().getJSONObject("routing").getString("domainStrategy"));assertEquals("AsIs",config(Settings()).getJSONObject("routing").getString("domainStrategy"))}
  @Test fun ipv6BlockStillPrecedesGeoIp(){val r=rules();val block=r.indexOfFirst{it.optString("outboundTag")=="block"&&it.optJSONArray("ip")?.let {a -> (0 until a.length()).any {n -> a.optString(n)=="::/0"}}==true};assertTrue(block>=0&&block<ipIndex(r))}
  @Test fun telegramIpProtectionPrecedesGeoIp(){val r=rules();val tg=r.indexOfFirst{it.optString("outboundTag")=="proxy-0"&&it.optJSONArray("ip")?.toString()?.contains("geoip:telegram")==true};assertTrue(tg>=0&&tg<ipIndex(r))}
- @Test fun quicAndStunProtectionsRetained(){val r=rules(on.copy(blockStun=true));val quic=r.indexOfFirst{it.optString("outboundTag")=="block"&&it.optString("port")=="443"&&!it.has("domain")};assertTrue(quic>=0&&quic<ipIndex(r));assertTrue(r.any{it.optString("port")=="3478,5349,19302-19309"&&it.optString("outboundTag")=="block"})}
+ @Test fun quicAndStunProtectionsRetained(){val r=rules(on.copy(blockStun=true));val quic=r.indexOfFirst{it.optString("outboundTag")=="proxy-0"&&it.optString("network")=="udp"&&it.optString("port")=="443"&&!it.has("domain")};assertTrue(quic>=0&&quic<ipIndex(r));assertTrue(r.any{it.optString("port")=="3478,5349,19302-19309"&&it.optString("outboundTag")=="block"})}
  @Test fun unrelatedDefaultStillServer(){assertEquals("proxy-0",rules().last().getString("outboundTag"));assertEquals(12987,rules()[ipIndex(rules())].getJSONArray("ip").length())}
  @Test fun policyChangeInvalidatesChainMeasurement(){assertNotEquals(AutoChainRunner.settingsKey(Settings()),AutoChainRunner.settingsKey(on));assertNotEquals(AutoChainRunner.settingsKey(on),AutoChainRunner.settingsKey(on.copy(ruWhitelist=false)))}
 }

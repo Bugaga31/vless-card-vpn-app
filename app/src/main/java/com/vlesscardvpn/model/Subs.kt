@@ -10,7 +10,11 @@ object Subs {
     const val OVI_FULL = "https://raw.githubusercontent.com/OVI-vpn/bs/main/full.txt"
     const val VVG0 = "https://sub.vvg0.ru/sub/servers.txt"
     const val LVPN_RE = "https://gist.githubusercontent.com/Darlene-Alderson-FSOCIETY/11956d8ddb4246d0b58f075b31126157/raw/LVPN_Telegram_RE_s_B.txt"
-    const val CLOUD_WORKS = "https://raw.githubusercontent.com/Bugaga31/vless-card-vpn/servers/works.txt"
+    const val CLOUD_WORKS = "https://raw.githubusercontent.com/Bugaga31/vless-card-vpn-app/servers/works.txt"
+    private val moved = listOf("alive.txt", "alive_ru.txt", "works.txt").associate {
+        gh("Bugaga31/vless-card-vpn/servers/$it") to gh("Bugaga31/vless-card-vpn-app/servers/$it")
+    }
+    fun currentSource(url: String): String = moved[url] ?: url
     // Free public collectors (2026-11-23): thousands of configs updated daily by their maintainers.
     const val TAHERI_MIX = "https://raw.githubusercontent.com/MhdiTaheri/V2rayCollector/main/sub/mix"
     const val TAHERI_VLESS = "https://raw.githubusercontent.com/MhdiTaheri/V2rayCollector/main/sub/vless"
@@ -23,7 +27,7 @@ object Subs {
     val CATALOG: List<SubSource> = listOf(
         // Public cloud checks all collected reachable Xray-supported configurations; local ISP checks still decide.
         SubSource(CLOUD_WORKS, "VLESS Card · проверенные HTTPS, весь мир", WORLD, default = true),
-        SubSource(gh("Bugaga31/vless-card-vpn/servers/alive_ru.txt"), "VLESS Card · облачная проверка (для России)", RU, default = true),
+        SubSource(gh("Bugaga31/vless-card-vpn-app/servers/alive_ru.txt"), "VLESS Card · облачная проверка (для России)", RU, default = true),
         SubSource(DIMAN, "Diman331 · подписка", WORLD, default = true),
         SubSource(gh("$IG/BLACK_VLESS_RUS_mobile.txt"), "igareck · VLESS для мобильного", RU, default = true),
         SubSource(gh("$IG/BLACK_VLESS_RUS.txt"), "igareck · VLESS", RU, default = true),
@@ -40,7 +44,7 @@ object Subs {
         SubSource(gh("zieng2/wl/main/vless_universal.txt"), "zieng2 · белые списки universal", WL, whitelist = true),
         SubSource(gh("Maskkost93/kizyak-vpn-4.0/main/kizyaktestru.txt"), "Кизяк · RU-тест", WL, whitelist = true),
         SubSource(gh("FLAT447/v2ray-lists/main/WHITE_LITE.txt"), "FLAT447 · белые списки lite", WL, whitelist = true),
-        SubSource(gh("Bugaga31/vless-card-vpn/servers/alive.txt"), "VLESS Card · облачная проверка (весь мир)", WORLD),
+        SubSource(gh("Bugaga31/vless-card-vpn-app/servers/alive.txt"), "VLESS Card · облачная проверка (весь мир)", WORLD),
         SubSource(gh("Epodonios/v2ray-configs/main/All_Configs_Sub.txt"), "Epodonios", WORLD),
         SubSource(gh("mahdibland/V2RayAggregator/master/sub/sub_merge.txt"), "V2RayAggregator", WORLD),
         SubSource(TAHERI_MIX, "V2rayCollector · все протоколы (ежедневно)", WORLD, default = true),
@@ -53,7 +57,6 @@ object Subs {
         SubSource(gh("roosterkid/openproxylist/main/V2RAY_RAW.txt"), "openproxylist", WORLD),
         SubSource(gh("barry-far/V2ray-Config/main/Sub1.txt"), "barry-far", WORLD),
         SubSource(gh("Mosifree/-FREE2CONFIG/main/Reality"), "FREE2CONFIG · Reality", WORLD),
-        SubSource(gh("MhdiTaheri/V2rayCollector/main/sub/mix"), "V2rayCollector", WORLD),
         SubSource(gh("SoliSpirit/v2ray-configs/main/Protocols/vless.txt"), "SoliSpirit · VLESS", WORLD),
         // Additional public files: fetch/format checked, not availability evidence. Opt-in sources.
         SubSource("https://raw.githubusercontent.com/s0ulcoil/HavenVPN/refs/heads/main/Haven", "HavenVPN", WORLD),

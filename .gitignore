@@ -42,3 +42,9 @@ __pycache__/
 # .NET build and test output
 obj/
 test-output/
+
+# Local Android signing material
+*.jks
+*.keystore
+*.p12
+/preview-out/

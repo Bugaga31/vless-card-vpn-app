@@ -7,17 +7,17 @@ import org.junit.Test
 
 class ProbeConcurrencyR210Test {
     private fun plan(input:PowerPolicy.Input=PowerPolicy.Input(1),options:PowerPolicy.Options=PowerPolicy.Options())=PowerPolicy.evaluate(input,options)
-    @Test fun defaultIsTwentyForFreshAndMigratedSettings() {
-        assertEquals(20,Settings().probeParallel)
-        assertEquals(20,Settings.fromJson(JSONObject()).probeParallel)
+    @Test fun defaultIsEightyForFreshAndMigratedSettings() {
+        assertEquals(80,Settings().probeParallel)
+        assertEquals(80,Settings.fromJson(JSONObject()).probeParallel)
     }
     @Test fun everyChoiceSurvivesJsonRoundTrip() {
-        for(n in listOf(1,3,5,10,20)) assertEquals(n,Settings.fromJson(Settings(probeParallel=n).toJson()).probeParallel)
+        for(n in listOf(1,3,5,10,20,40,80)) assertEquals(n,Settings.fromJson(Settings(probeParallel=n).toJson()).probeParallel)
     }
-    @Test fun malformedValuesFallBackToTwenty() {
+    @Test fun malformedValuesFallBackToEighty() {
         for(n in listOf(Int.MIN_VALUE,-1,0,2,4,6,100,Int.MAX_VALUE)) {
-            assertEquals(20,ProbeConcurrencyPolicy.normalize(n))
-            assertEquals(20,Settings.fromJson(JSONObject().put("probeParallel",n)).probeParallel)
+            assertEquals(80,ProbeConcurrencyPolicy.normalize(n))
+            assertEquals(80,Settings.fromJson(JSONObject().put("probeParallel",n)).probeParallel)
         }
     }
     @Test fun normalForegroundHonorsEverySelectedLimit() {

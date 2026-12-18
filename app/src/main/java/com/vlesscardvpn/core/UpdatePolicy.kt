@@ -8,11 +8,16 @@ import java.security.MessageDigest
 object UpdatePolicy {
     const val MAX_APK = 128 * 1024 * 1024L
     fun codeOf(tag: String): Int {
+        val v2 = Regex("""^v?2[.]0[.](0|[1-9][0-9]*)$""").matchEntire(tag.trim())
+        if (v2 != null) {
+            val patch = v2.groupValues[1].toIntOrNull() ?: return 0
+            return if (patch <= Int.MAX_VALUE - 500) 500 + patch else 0
+        }
         val m = Regex("^v?1\\.(0|1|2)\\.(0|[1-9][0-9]*)$").matchEntire(tag.trim()) ?: return 0
         val minor = m.groupValues[1].toInt(); val patch = m.groupValues[2].toLongOrNull() ?: return 0
         if (minor == 0 && patch > 100 || minor == 1 && patch > 9) return 0
         val code = patch + when (minor) { 1 -> 101; 2 -> 111; else -> 0 }
-        return if (code in 1..Int.MAX_VALUE.toLong()) code.toInt() else 0
+        return if (code in 1L..499L) code.toInt() else 0
     }
     fun checksum(manifest: String, fileName: String): String {
         require(manifest.length <= 64 * 1024)

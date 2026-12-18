@@ -17,11 +17,11 @@ import java.util.concurrent.TimeUnit
  * Never ship a shared privileged write token in APK; public control plane is separate from private CloudSync backups. */
 object Report {
     const val REPO = "Bugaga31/vless-card-cloud"
-    const val DATA = "https://raw.githubusercontent.com/Bugaga31/vless-card-vpn/servers/cloud.json"
+    const val DATA = "https://raw.githubusercontent.com/Bugaga31/vless-card-vpn-app/servers/cloud.json"
     private const val EVERY = 6 * 3600_000L      // report at the latest
     private const val CHANGED = 3600_000L         // report sooner when something new happened
     private const val PULL = 20 * 60_000L         // shared result (tiny, ETag: usually "not modified")
-    const val PHONES = "https://raw.githubusercontent.com/Bugaga31/vless-card-vpn/servers/phones"
+    const val PHONES = "https://raw.githubusercontent.com/Bugaga31/vless-card-vpn-app/servers/phones"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var busy = false
     @Volatile private var generation = 0

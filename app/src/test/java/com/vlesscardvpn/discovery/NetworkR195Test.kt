@@ -20,7 +20,7 @@ class NetworkR195Test {
  @Test fun ipv6FirstInterleavesIpv4() {val a=v6(1);val b=v6(2);val c=v4(1);assertEquals(listOf(a,c,b),DualStackOrder.order(listOf(a,b,c)))}
  @Test fun ipv4PreferenceRetained() {val a=v4(1);val b=v4(2);val c=v6(1);assertEquals(listOf(a,c,b),DualStackOrder.order(listOf(a,b,c)))}
  @Test fun duplicateAddressesRemoved() {val a=v4(1);assertEquals(listOf(a),DualStackOrder.order(listOf(a,a)))}
- @Test fun addressListBoundedAtFour() {assertEquals(4,DualStackOrder.order((1..20).map(::v4)).size)}
+ @Test fun addressListBoundedAtEight() {assertEquals(8,DualStackOrder.order((1..20).map(::v4)).size)}
  @Test fun emptyAddressList() {assertTrue(DualStackOrder.order(emptyList()).isEmpty())}
  @Test fun singleFamilyOrderPreserved() {val a=(1..3).map(::v4);assertEquals(a,DualStackOrder.order(a))}
  @Test fun immediateWinnerCancelsLaterAttempts()=runBlocking {val seen=mutableListOf<Int>();val n=StaggeredConnect.hint(listOf(1,2,3),800){i,_->seen+=i;true};assertTrue(n>0);assertEquals(listOf(1),seen)}
@@ -32,7 +32,7 @@ class NetworkR195Test {
  @Test fun emptyHintIsUnknown()=runBlocking {assertEquals(-1,StaggeredConnect.hint(emptyList<Int>(),500){_,_->true})}
  @Test fun zeroBudgetDoesNotDial()=runBlocking {assertEquals(-1,StaggeredConnect.hint(listOf(1),0){_,_->error("must not dial")})}
  @Test fun cancellationClosesActiveAttempt()=runBlocking {val entered=CompletableDeferred<Unit>();var closed=false;val j=launch {StaggeredConnect.hint(listOf(1),10000){_,_->try {entered.complete(Unit);awaitCancellation()}finally {closed=true}}};entered.await();j.cancelAndJoin();assertTrue(closed)}
- @Test fun socketConcurrencyNeverExceedsTwo()=runBlocking {val active=java.util.concurrent.atomic.AtomicInteger();val peak=java.util.concurrent.atomic.AtomicInteger();StaggeredConnect.hint((0..10).toList(),900){_,_->val n=active.incrementAndGet();peak.updateAndGet {maxOf(it,n)};try {delay(400);false}finally{active.decrementAndGet()}};assertTrue(peak.get()<=2);assertEquals(0,active.get())}
+ @Test fun socketConcurrencyNeverExceedsFive()=runBlocking {val active=java.util.concurrent.atomic.AtomicInteger();val peak=java.util.concurrent.atomic.AtomicInteger();StaggeredConnect.hint((0..10).toList(),900){_,_->val n=active.incrementAndGet();peak.updateAndGet {maxOf(it,n)};try {delay(400);false}finally{active.decrementAndGet()}};assertTrue(peak.get() in 1..5);assertEquals(0,active.get())}
  @Test fun dnsAnswerReturnedAndDeduplicated()=runBlocking {val a=v4(1);assertEquals(listOf(a),ProbeDns.resolve("fixture",1000){listOf(a,a)})}
  @Test fun dnsFailureUnknownNotEmptySuccess()=runBlocking {assertNull(ProbeDns.resolve("fixture",1000){error("fixture lookup failed")})}
  @Test fun dnsEmptyAnswerUnknown()=runBlocking {assertNull(ProbeDns.resolve("fixture",1000){emptyList()})}

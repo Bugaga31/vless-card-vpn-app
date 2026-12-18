@@ -207,7 +207,10 @@ object Store {
 
     fun decode(o: JSONObject): AppState {
         val arr = o.optJSONArray("servers") ?: JSONArray()
-        val servers = (0 until arr.length()).mapNotNull { runCatching { Server.fromJson(arr.getJSONObject(it)) }.getOrNull() }
+        val servers = (0 until arr.length()).mapNotNull { runCatching { Server.fromJson(arr.getJSONObject(it)).let { server ->
+            val source = com.vlesscardvpn.model.Subs.currentSource(server.source)
+            if (source == server.source) server else server.copy(source = source)
+        } }.getOrNull() }
         val so = o.optJSONObject("states") ?: JSONObject()
         val states = so.keys().asSequence().associateWith { ServerState.fromJson(so.getJSONObject(it)) }
         val settings = o.optJSONObject("settings")?.let { Settings.migrate(Settings.fromJson(it)) } ?: Settings()

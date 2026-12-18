@@ -11,7 +11,7 @@ import org.json.JSONObject
  */
 object CloudSpeed {
     val status = kotlinx.coroutines.flow.MutableStateFlow("Облако: подсказки ещё не загружены")
-    const val URL = "https://raw.githubusercontent.com/Bugaga31/vless-card-vpn/servers/speed.json"
+    const val URL = "https://raw.githubusercontent.com/Bugaga31/vless-card-vpn-app/servers/speed.json"
     @Volatile var kbps: Map<String, Int> = emptyMap()
     private var fetchedAt = 0L
     private var attemptedAt = 0L

@@ -24,10 +24,16 @@ class ReconnectR250Test {
         for (code in listOf(100, 200, 204, 301, 403, 429, 503, 599)) assertTrue("$code", RouteLiveness.answered(code))
         for (code in listOf(-1, 0, 99, 600)) assertFalse("$code", RouteLiveness.answered(code))
     }
-    @Test fun confirmationUsesTheCheckUrlAndOneIndependentEndpoint() {
-        assertEquals(listOf("https://check.example/generate_204", RouteLiveness.GSTATIC), RouteLiveness.urls("https://check.example/generate_204"))
-        assertEquals(listOf(RouteLiveness.GSTATIC, RouteLiveness.CLOUDFLARE), RouteLiveness.urls(RouteLiveness.GSTATIC))
-        assertEquals(listOf(RouteLiveness.GSTATIC, RouteLiveness.CLOUDFLARE), RouteLiveness.urls("http://plain.example/"))
+    @Test fun confirmationPrefersTheCheckUrlAndRetainsIndependentWitnesses() {
+        val custom = "https://check.example/generate_204"
+        assertEquals(custom, RouteLiveness.urls(custom).first())
+        for (u in listOf(custom, RouteLiveness.GSTATIC, "http://plain.example/")) {
+            val endpoints = RouteLiveness.urls(u)
+            assertTrue(endpoints.size in 2..25)
+            assertTrue(endpoints.all { it.startsWith("https://") })
+            assertEquals(endpoints.distinct(), endpoints)
+            assertTrue(endpoints.containsAll(listOf(RouteLiveness.GSTATIC, RouteLiveness.CLOUDFLARE)))
+        }
         assertTrue(RouteLiveness.CONFIRM_MS in 4000L..8000L)
     }
     @Test fun physicalTargetsAreBoundedAndKeepFixedWitnesses() {

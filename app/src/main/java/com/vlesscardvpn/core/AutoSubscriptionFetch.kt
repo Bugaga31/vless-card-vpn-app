@@ -34,7 +34,10 @@ object AutoSubscriptionFetch {
     }
 
     suspend fun text(url: String): String? = suspendCancellableCoroutine { continuation ->
-        val call = runCatching { http.newCall(Request.Builder().url(url).header("User-Agent", "VLESS-Card-Auto").build()) }.getOrNull()
+        val call = runCatching {
+            val client = if (RoutePrivacy.required()) RoutePrivacy.throughTunnel(http) else http
+            client.newCall(Request.Builder().url(url).header("User-Agent", "VLESS-Card-Auto").build())
+        }.getOrNull()
         if (call == null) { continuation.resume(null); return@suspendCancellableCoroutine }
         continuation.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {

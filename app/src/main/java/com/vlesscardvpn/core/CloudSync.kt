@@ -53,7 +53,14 @@ object CloudSync {
     private fun client() = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
         .let { c -> Tunnel.socks?.port?.let { p -> c to c.newBuilder().proxy(java.net.Proxy(java.net.Proxy.Type.SOCKS, java.net.InetSocketAddress("127.0.0.1", p))).build() } ?: (c to null) }
 
-    private fun <T> call(block: (OkHttpClient) -> T): T { val (d, v) = client(); return try { block(d) } catch (e: Exception) { if (e is CancellationException) throw e; if (v != null && e is java.io.IOException) block(v) else throw e } }
+    private fun <T> call(block: (OkHttpClient) -> T): T {
+        val (d, v) = client()
+        if (RoutePrivacy.required()) return block(RoutePrivacy.throughTunnel(d))
+        return try { block(d) } catch (e: java.io.IOException) {
+            if (v == null) throw e
+            block(v)
+        }
+    }
 
     private fun req(ctx: Context, path: String) = Request.Builder().url("https://api.github.com/repos/${repo(ctx)}/contents/$path")
         .header("Authorization", "Bearer " + LocalSecrets.readToken(ctx).takeIf { it.isNotEmpty() }.let { it ?: error("Токен не доступен") }).header("Accept", "application/vnd.github+json")

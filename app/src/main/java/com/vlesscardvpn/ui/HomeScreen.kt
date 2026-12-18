@@ -18,6 +18,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.Waves
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.ui.graphics.Brush
@@ -43,7 +44,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.platform.LocalLifecycleOwner
 
 @Composable
-fun HomeScreen(onConnect: () -> Unit, onDisconnect: () -> Unit, openServers: () -> Unit, onConnectFound:()->Unit = onConnect, openWatson:()->Unit = {}) {
+fun HomeScreen(onConnect: () -> Unit, onDisconnect: () -> Unit, openServers: () -> Unit, onConnectFound:()->Unit = onConnect, openWatson:()->Unit = {}, openSettings:()->Unit = {}) {
     val status by Tunnel.status.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
     // Only settings and a small summary: the home screen does not redraw for every server result of a check.
@@ -62,7 +63,7 @@ fun HomeScreen(onConnect: () -> Unit, onDisconnect: () -> Unit, openServers: () 
         confirmButton = { TextButton(onClick = { torDialog = false; if (status.state == Tunnel.State.CONNECTED) onConnect() }) {
             Text(if (status.state == Tunnel.State.CONNECTED) "Применить и переподключить" else "Готово")
         } })
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             // Elite offers: opt-in banner, only when the cloud actually has something for this phone.
             val octx = androidx.compose.ui.platform.LocalContext.current
             val offers = com.vlesscardvpn.core.Offers.eligible(availableOffers, octx)
@@ -84,26 +85,25 @@ fun HomeScreen(onConnect: () -> Unit, onDisconnect: () -> Unit, openServers: () 
                     }
                 }
             }
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp)) {
-            val compact = maxWidth < 320.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("VLESS Card", Modifier.weight(1f), fontSize = if (compact) 22.sp else 28.sp,
-                        maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
-                        fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
-                    if (!compact) Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                        Text("XRAY", Modifier.padding(horizontal = 12.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.primary,
-                            fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-                    }
-                }
-                Text(if (compact) "На одной волне · Xray" else "Связь на одной волне", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(
+                Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primary.copy(alpha = .8f)))),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Waves, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(26.dp))
             }
+            Text("VLESS Card", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+            if (androidx.compose.ui.platform.LocalDensity.current.fontScale <= 1.2f)
+                Text("v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         fun reconnect() { if (status.state == Tunnel.State.CONNECTED) onConnect() }
         val on = status.state == Tunnel.State.CONNECTED
         val busy = status.state == Tunnel.State.CONNECTING
         val color = when { on && status.checkOk == false -> Warn; on && status.checkOk == null -> Accent; on -> Good; busy -> Accent; else -> MaterialTheme.colorScheme.primary }
-        ConnectionOverview(status, cfg.hideServerNames, if(cfg.torAll) "Tor через VLESS" else if(cfg.mode==Mode.AUTO) "Авто" else "Выбранные серверы") {
+        ConnectionOverview(status, cfg.hideServerNames, if(cfg.torAll) "Tor через VLESS" else if(cfg.mode==Mode.AUTO) "Авто" else "Выбранные серверы",
+            openSettings = openSettings, reconnect = onConnect) {
             val action=com.vlesscardvpn.core.HomePresentation.action(on,busy)
             val connect=action==com.vlesscardvpn.core.HomePresentation.Action.CONNECT
             val tapGuard=remember { com.vlesscardvpn.core.TapGuard() }
@@ -136,8 +136,6 @@ fun HomeScreen(onConnect: () -> Unit, onDisconnect: () -> Unit, openServers: () 
                     style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
             }
         }
-        Text("${BuildConfig.VERSION_NAME} · " + if (cfg.stealthSocks) "Локальный прокси защищён паролем" else "SOCKS 127.0.0.1:${cfg.socksPort}",
-            modifier = Modifier.fillMaxWidth(), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val upd by com.vlesscardvpn.core.Updater.state.collectAsState()
         if (upd.latest.isNotEmpty()) {
             val uctx = androidx.compose.ui.platform.LocalContext.current
@@ -185,12 +183,7 @@ fun HomeScreen(onConnect: () -> Unit, onDisconnect: () -> Unit, openServers: () 
             // Speed is measured by the service (SessionMeter), not by this screen: the line and
             // the graph are alive even when the screen was closed for a while.
             val meter by com.vlesscardvpn.core.SessionMeter.state.collectAsState()
-            if (meter.down > 0 || meter.up > 0) Text("Сейчас: ↓ ${Actions.mbps((meter.down * 8 / 1000).toInt())} ↑ ${Actions.mbps((meter.up * 8 / 1000).toInt())}",
-                fontSize = 14.sp, color = MaterialTheme.colorScheme.onBackground, textAlign = TextAlign.Center)
-            SessionSpeedChart(meter.history)
-            SessionStats(min, rx, tx, cfg.turbo)
-            Text("Оценка счётчиков процесса приложения, не счёт оператора и не объём зарубежного трафика.",
-                style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.fillMaxWidth().padding(top=6.dp))
+            SessionPanel(meter, min, rx, tx)
             ConnectionTools()
             val aw by com.vlesscardvpn.core.AppWatch.status.collectAsState()
             if (aw.isNotEmpty()) Text(aw, fontSize = 14.sp, color = Accent, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
@@ -215,7 +208,7 @@ fun HomeScreen(onConnect: () -> Unit, onDisconnect: () -> Unit, openServers: () 
                     Column(Modifier.weight(1f)) {
                         Text("Как подключаться", fontWeight = FontWeight.SemiBold)
                         Text(listOf(if (cfg.torAll) "Tor через VLESS" else if (mode == Mode.AUTO) "Авто" else "Серверы",
-                            "VPN", "все приложения", "весь интернет через сервер").joinToString(" · "),
+                            "VPN", if (cfg.tunnelOnly) "строгий маршрут" else if (!cfg.torAll && (cfg.ruWhitelist || cfg.ruAllDirect)) "с исключениями RU" else "без исключений RU").joinToString(" · "),
                             fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     }
                     Icon(if (opts) androidx.compose.material.icons.Icons.Filled.ExpandLess else androidx.compose.material.icons.Icons.Filled.ExpandMore, null, tint = Accent)
@@ -419,49 +412,6 @@ private fun pick(c: String, onChange: () -> Unit) {
     Store.update { it.copy(settings = it.settings.copy(country = c)) }
     if (Store.state.value.settings.mode == Mode.AUTO) Actions.selectBest(com.vlesscardvpn.core.AutoEligibility.TOP, close = false)
     onChange()
-}
-
-/** Живой график скорости за сессию: загрузка и отдача, последние минуты; замер делает сервис раз в 5 с. */
-@Composable
-private fun SessionSpeedChart(history: List<com.vlesscardvpn.core.SessionMeter.Sample>) {
-    if (history.size < 2) return
-    val shown = history.takeLast(48)
-    val max = shown.maxOf { maxOf(it.down, it.up) }.coerceAtLeast(1L)
-    val downColor = MaterialTheme.colorScheme.primary
-    val upColor = MaterialTheme.colorScheme.tertiary
-    androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().padding(top = 10.dp).height(64.dp)) {
-        val n = shown.size
-        val step = if (n > 1) size.width / (n - 1) else size.width
-        fun speedPath(sel: (com.vlesscardvpn.core.SessionMeter.Sample) -> Long): androidx.compose.ui.graphics.Path {
-            val p = androidx.compose.ui.graphics.Path()
-            shown.forEachIndexed { i, s ->
-                val y = size.height * (1f - sel(s).toFloat() / max.toFloat())
-                if (i == 0) p.moveTo(0f, y) else p.lineTo(i * step, y)
-            }
-            return p
-        }
-        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-        drawPath(speedPath { it.down }, downColor, style = stroke)
-        drawPath(speedPath { it.up }, upColor, style = stroke)
-    }
-    Text("Скорость за сессию · ↓ загрузка ↑ отдача", fontSize = 12.sp,
-        color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth().padding(top = 2.dp))
-}
-
-/** Session: time and traffic as three tiles. */
-@Composable
-private fun SessionStats(min: Long, rx: Long, tx: Long, turbo: Boolean) {
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("Время" to (if (min >= 60) "${min / 60} ч ${min % 60} м" else "$min мин"), "Скачано" to Actions.bytes(rx), "Отправлено" to Actions.bytes(tx)).forEach { (t, v) ->
-            Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surface).padding(vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(v, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Text(t, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-    }
-    if (turbo) Text("Ускорение включено", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
 }
 
 @Composable

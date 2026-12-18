@@ -38,8 +38,11 @@ object AutoEligibility {
         val parts = split('.')
         return parts.size == 4 && parts.all { p -> p.toIntOrNull() in 0..255 }
     }
+    /** A personally imported entry may be used explicitly, never promoted into Auto by its label. */
+    fun manualEntry(s: Server) = s.source == "manual" && ServerOnlyPolicy.userRoute(s)
+    fun selectable(s: Server, automatic: Boolean) = allowed(s) || !automatic && manualEntry(s)
     fun clean(st: AppState): AppState {
-        val keep = st.servers.filter(::allowed)
+        val keep = st.servers.filter { selectable(it, automatic = false) }
         if (keep.size == st.servers.size) return st
         val ids = keep.mapTo(HashSet()) { it.id }
         return st.copy(servers=keep, states=st.states.filterKeys { it in ids },

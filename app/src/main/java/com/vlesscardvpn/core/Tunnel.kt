@@ -12,6 +12,7 @@ object Tunnel {
         val check: String = "",           // result of the end-to-end check through 127.0.0.1:socks
         val checkOk: Boolean? = null,
         val since: Long = 0,
+        val privacy: RoutePrivacy? = null,
     )
     val status = MutableStateFlow(Status())
     @Volatile var byeDpiPort: Int? = null

@@ -17,6 +17,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -30,7 +32,7 @@ import com.vlesscardvpn.health.HealthModule
 
 @OptIn(ExperimentalLayoutApi::class,ExperimentalMaterial3Api::class)
 @Composable
-fun ConnectionOverview(status:Tunnel.Status,hideRoute:Boolean,modeLabel:String,control:@Composable ()->Unit) {
+fun ConnectionOverview(status:Tunnel.Status,hideRoute:Boolean,modeLabel:String,openSettings:()->Unit,reconnect:()->Unit,control:@Composable ()->Unit) {
     val settings by Store.settings.collectAsState()
     val evidence by AutoCheckEvidence.frame.collectAsState()
     val runtime by MaskRuntimeEvidence.state.collectAsState()
@@ -66,18 +68,13 @@ fun ConnectionOverview(status:Tunnel.Status,hideRoute:Boolean,modeLabel:String,c
         else->MaterialTheme.colorScheme.outline}
     var details by rememberSaveable {mutableStateOf(false)}
     Card(Modifier.fillMaxWidth().padding(top=12.dp),shape=RoundedCornerShape(28.dp),
+        border=BorderStroke(1.dp, tone.copy(alpha=.36f)),
         colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(
+            tone.copy(alpha=.10f), androidx.compose.ui.graphics.Color.Transparent))).padding(16.dp),
+            verticalArrangement=Arrangement.spacedBy(12.dp)) {
             // Keep the action above verbose headings on narrow screens with large system fonts.
             control()
-            if(status.check.isNotBlank()) Text(status.check,
-                style=MaterialTheme.typography.bodyMedium,
-                color=when(status.checkOk) {true->MaterialTheme.colorScheme.primary
-                    false->MaterialTheme.colorScheme.error;null->MaterialTheme.colorScheme.onSurfaceVariant},
-                modifier=Modifier.semantics {liveRegion=LiveRegionMode.Polite})
-            if(settings.mode==com.vlesscardvpn.model.Mode.AUTO) {
-                HomeServiceChips(HomeDataMapper.services(profile,evidence?.probe,current))
-            }
             Column(verticalArrangement=Arrangement.spacedBy(4.dp)) {
                 Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.size(10.dp).clip(CircleShape).background(tone))
@@ -87,10 +84,20 @@ fun ConnectionOverview(status:Tunnel.Status,hideRoute:Boolean,modeLabel:String,c
                     style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.SemiBold,color=MaterialTheme.colorScheme.onSurface)
                 if(status.route.isNotBlank()) Text(if(hideRoute) "Имена маршрута скрыты" else status.route,
                     style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
-                evidence?.probe?.realMs?.takeIf {it>0}?.let {ms->
-                    Text("Последняя проба HTTPS: $ms мс"+if(current) "" else " · не текущий допуск",
+                evidence?.probe?.realMs?.takeIf {current && on && it>0}?.let {ms->
+                    Text("HTTPS · $ms мс",
                         style=MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings="tnum"),color=MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+            }
+            RouteSummary(status, settings, runtime.tunActive && runtime.config == MaskRuntimeEvidence.Config.CORE_STARTED,
+                openSettings, reconnect)
+            if(status.check.isNotBlank()) Text(status.check,
+                style=MaterialTheme.typography.bodyMedium,
+                color=when(status.checkOk) {true->MaterialTheme.colorScheme.primary
+                    false->MaterialTheme.colorScheme.error;null->MaterialTheme.colorScheme.onSurfaceVariant},
+                modifier=Modifier.semantics {liveRegion=LiveRegionMode.Polite})
+            if(settings.mode==com.vlesscardvpn.model.Mode.AUTO) {
+                HomeServiceChips(HomeDataMapper.services(profile,evidence?.probe,current))
             }
             // Problems with the applied mask stay visible; the rest of the runtime proof is one tap away.
             if(runtime.entries.any {it.fallback || it.engine==MaskRuntimeEvidence.Engine.UNAVAILABLE})
@@ -136,9 +143,7 @@ fun ConnectionOverview(status:Tunnel.Status,hideRoute:Boolean,modeLabel:String,c
                     Text("Показаны результаты локальных проб; истёкший или изменённый контекст не считается текущим успехом.",
                         style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text(if(settings.torAll) "RU-исключения выключены · Всё через Tor" else if(settings.ruAllDirect)
-                    "RU-домены и IPv4: напрямую · после переподключения" else if(settings.ruWhitelist)
-                    "RU-список: напрямую · после переподключения" else "RU-список: через VPN",
+                Text("Провайдер видит адрес первого узла, время и объём данных. Счётчики приложения не показывают тарификацию.",
                     style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Surface(onClick={showProfile=true},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),shape=RoundedCornerShape(16.dp),

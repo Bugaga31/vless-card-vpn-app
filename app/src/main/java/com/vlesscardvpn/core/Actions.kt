@@ -127,7 +127,10 @@ object Actions {
         val viaTor = if (torUp) http.newBuilder()
             .proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", com.vlesscardvpn.tor.TorCard.DEFAULT_SOCKS_PORT)))
             .connectTimeout(25, TimeUnit.SECONDS).readTimeout(40, TimeUnit.SECONDS).build() else null
-        val clients = buildList {
+        val clients = if (RoutePrivacy.required()) {
+            val client = try { RoutePrivacy.throughTunnel(http) } catch (_: java.io.IOException) { return null }
+            listOf(client)
+        } else buildList {
             if (torFirst && viaTor != null) add(viaTor)
             add(http)
             val socks = Tunnel.socks
@@ -776,7 +779,8 @@ object Actions {
         val primed = scope.launch(Bg.io) { runCatching { Report.prime(app); CloudSpeed.loadCached(app) } }
         refreshPublicCloud(after = primed)
         val st = Store.state.value
-        if (!PhonePower.refresh(app).allowLight || !st.settings.autoOptimize || job?.isActive == true || Tunnel.status.value.state != Tunnel.State.IDLE) return
+        if (st.settings.tunnelOnly || !PhonePower.refresh(app).allowLight || !st.settings.autoOptimize ||
+            job?.isActive == true || Tunnel.status.value.state != Tunnel.State.IDLE) return
         if (st.servers.any { st.state(it).works }) return
         launch("Фоновая подготовка") {
             primed.join()
@@ -1242,6 +1246,7 @@ object Actions {
      * «Авто»: cached candidates and subscription rescue race, then bounded reserve/mask discovery.
      * Only a data-proven remote route may call [onReady]; no standalone/direct fallback.
      */
+    @Volatile private var connectProbe: Job? = null
     private val autoGeneration = AtomicInteger()
     fun autoConnect(onReady: () -> Unit) {
         val ticket = autoGeneration.incrementAndGet()
@@ -1249,31 +1254,46 @@ object Actions {
         runCatching { Report.prime(app); CloudSpeed.loadCached(app) }
         refreshPublicCloud(foreground = true)
         val st = Store.state.value
+        val network = Net.key(app) to Net.underlying(app)?.toString()
         val working = AutoEligibility.servicePool(preferred(st,st.servers.filter { st.state(it).works }),
-            { st.state(it) }, Net.key(app), System.currentTimeMillis())
+            { st.state(it) }, network.first, System.currentTimeMillis())
         if (job?.isActive == true) cancel()
+        if (st.settings.tunnelOnly && Tunnel.socks == null && st.servers.none(AutoEligibility::vlessServer)) {
+            val reason = "Добавьте сервер во вкладке «Серверы». Для личного входного узла выберите ручной режим."
+            Tunnel.status.value = Tunnel.Status(Tunnel.State.ERROR, reason, check = reason, checkOk = false)
+            return
+        }
         Tunnel.status.value = Tunnel.Status(Tunnel.State.CONNECTING, "Проверяю серверы…",
             check = "Простой режим v2: свежий пинг пула и подключение к лучшему, без лишних стратегий")
-        job = scope.launch {
-            var ok = working
-            if (working.isNotEmpty()) {
-                val fresh = runCatching {
+        val preparing = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            val hints = if (working.isEmpty()) emptyMap() else try {
+                kotlinx.coroutines.withTimeoutOrNull(2600L) {
                     Tester.fastFilter(working, budgetMs = 2500, foreground = true)
-                }.getOrDefault(emptyMap())
-                val alive = working.filter { (fresh[it.id] ?: 0) > 0 }
-                if (alive.isNotEmpty()) ok = alive.sortedBy { fresh[it.id] ?: Int.MAX_VALUE }
+                }.orEmpty()
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+              catch (_: Exception) { emptyMap() }
+            ensureActive()
+            if (autoGeneration.get() != ticket) return@launch
+            val sameNetwork = network == (Net.key(app) to Net.underlying(app)?.toString())
+            val candidates = if (sameNetwork) AutoPrimaryPolicy.startPool(working, hints) else emptyList()
+            if (candidates.isNotEmpty() && selectBest(1, close = true, among = candidates) > 0) {
+                ready()
+                return@launch
             }
-            if (autoGeneration.get() != ticket) return@launch
-            if (selectBest(1, close = true, among = ok) > 0) { ready(); return@launch }
-            if (autoGeneration.get() != ticket) return@launch
-            autoPrepare(ready) { }
+            ensureActive()
+            if (autoGeneration.get() == ticket) autoPrepare(ready) { }
         }
+        job = preparing
+        connectProbe = preparing
+        preparing.start()
     }
 
     /** «Подключение…» tapped again while Auto is still preparing: stop preparing. */
     fun cancelPrepare() {
         SlowRouteConsent.clear()
         autoGeneration.incrementAndGet()
+        connectProbe?.cancel()
+        connectProbe = null
         if (progress.value.title.startsWith("Авто")) cancel()
         if (Tunnel.status.value.state == Tunnel.State.CONNECTING && Tunnel.socks == null) Tunnel.status.value = Tunnel.Status()
     }
