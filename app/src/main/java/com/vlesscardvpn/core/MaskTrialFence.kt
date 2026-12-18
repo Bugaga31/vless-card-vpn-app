@@ -14,7 +14,7 @@ object MaskTrialFence {
         override fun toString() = "MaskTrialContext(redacted)"
     }
     fun context(s: Settings): Context = Context(listOf(
-        s.mode, s.testUrl, s.autoChecks.toSet(),
+        s.mode, s.testUrl, s.autoChecks.toSet(), s.mux, s.tunnelOnly, s.torAll, s.warpChain, s.country,
         AutoLatencyRange.safe(s.autoLatencyMinMs, s.autoLatencyMaxMs).max,
         s.maskFamilies.toList(), s.maskFps.toList(), s.maskEvolution,
         s.myMasks.toList(), s.autoMasks.toList(), s.dpiStrategy,

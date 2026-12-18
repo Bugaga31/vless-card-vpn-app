@@ -1,0 +1,19 @@
+package com.vlesscardvpn.core
+
+import com.vlesscardvpn.model.Server
+import com.vlesscardvpn.model.Settings
+
+/** One alternate for the live server. Never count it as a different standby server. */
+class WarmMask(val server: Server, val original: String, val alternate: String, val sample: Probe,
+               val path: NetworkHandoff.Snapshot, settings: Settings, val stamp: Long, val elapsed: Long) {
+    private val context = MaskTrialFence.context(settings)
+    fun valid(s: Server, current: String, net: NetworkHandoff.Snapshot?, cfg: Settings, now: Long, tick: Long): Boolean {
+        val profile = AutoCheckProfile.of(cfg.autoChecks)
+        val ms = AutoLatencyRange.safe(cfg.autoLatencyMinMs,cfg.autoLatencyMaxMs).max
+        return s == server && current == original && alternate != current && alternate.isNotEmpty() &&
+            cfg.mode == com.vlesscardvpn.model.Mode.AUTO && cfg.autoHeal &&
+            context == MaskTrialFence.context(cfg) && NetworkObservation.accepts(path,net) &&
+            tick >= elapsed && tick-elapsed <= WarmReserveMemory.TTL_MS &&
+            profile.accepts(sample,ms) && AutoChecks.fresh(sample.autoChecksKey,profile,ms,stamp,now)
+    }
+}

@@ -50,6 +50,41 @@ object FlyReservoir {
         repeat(16) {out[6+it]=out[6+it]/counts[it].coerceAtLeast(1).toDouble()}
         return out
     }
+    // Keep encode() for parity with the published offline model. Its (i * 17) % 17
+    // projection is identical for every node. The session ranker uses a separate
+    // deterministic projection and learns its new readout from zero.
+    private val projection by lazy {
+        DoubleArray(NODES * 5) { k ->
+            val neuron = k / 5
+            val feature = k % 5
+            (((neuron * 13 + feature * 31 + neuron * feature * 7) % 17) - 8) / 8.0
+        }
+    }
+
+    fun encodeRanking(input: DoubleArray): DoubleArray {
+        require(input.size == 5 && input.all { it.isFinite() && it in 0.0..1.0 })
+        val g = graph
+        val matrix = projection
+        val drive = DoubleArray(NODES) { i ->
+            var sum = 0.0
+            for (j in 0..4) sum += input[j] * matrix[5 * i + j]
+            sum
+        }
+        val state = DoubleArray(NODES) { tanh(drive[it]) }
+        val next = DoubleArray(NODES)
+        repeat(3) {
+            drive.copyInto(next)
+            for (i in 0 until EDGES) next[g.post[i]] += state[g.pre[i]] * g.weight[i]
+            for (i in state.indices) state[i] = tanh(next[i])
+        }
+        val out = DoubleArray(22)
+        out[0] = 1.0
+        input.copyInto(out, 1)
+        for (i in state.indices) out[6 + i % 16] += state[i]
+        for (i in 0..15) out[6+i] /= ((NODES + 15 - i) / 16).toDouble()
+        return out
+    }
+
     // Offline synthetic scenario fit only. Not evidence of phone/network efficacy.
     val initialWeights:DoubleArray get()=doubleArrayOf(-0.3761048051970751,-0.3761048051970751,-0.9130677369434123,-0.6992947896384515,1.1725747914218507,0.051774400737369816,-0.13548072773861056,-0.1354807277386107,-0.13548072773861058,-0.1354807277386106,-0.13548072773861067,-0.13548072773861058,-0.13548072773861064,-0.1354807277386106,-0.13548072773861064,-0.13548072773861064,-0.1354807277386107,-0.1354807277386106,-0.13548072773861058,-0.1354807277386107,-0.13548072773861053,-0.1354807277386105)
 }

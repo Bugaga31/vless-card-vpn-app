@@ -13,6 +13,17 @@ object AutoPrimaryPolicy {
             else verified.filter { hints[it.id] != 0 }
     }
 
+    /** Never let a TCP handshake alone displace a recent, verified faster download. */
+    fun startWithSpeed(verified: List<Server>, hints: Map<String, Int>, state: (Server) -> ServerState,
+                       net: String, now: Long, gaming: Boolean): List<Server> {
+        val reachable = verified.filter { hints[it.id] != 0 }
+        if (gaming) return reachable.sortedBy { ServerChoice.latencyScore(state(it).evidenceFor(net), state(it).realMs) }
+        val measured = reachable.filter { state(it).works && !AutoSelection.needsSample(state(it),net,now) }
+        if (measured.isEmpty()) return startPool(verified,hints)
+        return listOf(measured.minWith(compareByDescending<Server> { ServerChoice.measuredSpeed(state(it),net,now) }
+            .thenBy { hints[it.id]?.takeIf { ms -> ms > 0 } ?: Int.MAX_VALUE }.thenBy { state(it).realMs }))
+    }
+
     fun choose(ranked: List<Server>, state: (Server) -> ServerState, net: String, now: Long, gaming: Boolean): List<Server> {
         val leader = ranked.firstOrNull() ?: return emptyList()
         val current = ranked.firstOrNull { state(it).selected } ?: return listOf(leader)

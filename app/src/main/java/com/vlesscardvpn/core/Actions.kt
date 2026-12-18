@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -221,6 +222,114 @@ object Actions {
     // ---------- speed test through the running VPN ----------
     data class Speed(val running: Boolean = false, val text: String = "", val mbps: Double = 0.0)
     val speed = MutableStateFlow(Speed())
+    val readyReserves = MutableStateFlow(0)
+    val speedStatus = MutableStateFlow("")
+    suspend fun compareSpeed(idle: () -> Boolean, switch: suspend (commit: () -> Boolean) -> Boolean): String {
+        val path = Net.observation(app) ?: return "Нет активной сети."
+        val net = path.profile
+        val session = Tunnel.status.value
+        val active = session.activeRoute ?: return "Выберите один сервер в «Авто» без цепочки."
+        val runtime = MaskRuntimeEvidence.state.value
+        val initial = Store.state.value
+        val settings = initial.settings
+        val current = initial.selected.singleOrNull { it.id == active.serverId }
+            ?: return "Сначала примените выбор сервера."
+        val start = SpeedSweep.Variant(current,active.mask)
+        val profile = AutoCheckProfile.of(settings.autoChecks)
+        val limit = AutoLatencyPolicy.MAX_MS
+        val stale = ""
+        val incomplete = "Скорость не подтверждена · маршрут сохранён"
+        if (settings.mode != Mode.AUTO || settings.torAll || settings.warpChain || active.network != net ||
+            active.mux != settings.mux || active.mask != initial.state(current).maskFor(net) ||
+            session.privacy != RoutePrivacy.from(settings) || !runtime.tunActive ||
+            runtime.entries.any { it.fallback } || !AutoEligibility.vlessServer(current)) return stale
+        fun available(): Boolean {
+            val plan = PhonePower.refresh(app)
+            return plan.allowIsolatedContinuation && !plan.memory.hot && !plan.voiceCallActive && !GameSession.active() && !SessionHold.active()
+        }
+        if (!available()) return stale
+        fun valid(state: AppState = Store.state.value): Boolean {
+            val live = Tunnel.status.value
+            return idle() && state.settings.autoOptimize && !speed.value.running && job?.isActive != true &&
+                live.checkOk == true && live.state == Tunnel.State.CONNECTED && live.since == session.since &&
+                live.activeRoute == active && MaskRuntimeEvidence.matches(runtime) &&
+                Net.matches(app,path) && MaskTrialFence.settingsUnchanged(settings,state.settings) &&
+                state.selected.singleOrNull() == current && state.state(current).maskFor(net) == active.mask
+        }
+        if (!valid()) return stale
+        val now = System.currentTimeMillis()
+        val others = warmRoutes(listOf(current),path,initial)
+            .filter { !ForegroundProbePlan.needsCertificate(it) && (settings.country.isEmpty() || Countries.of(it.name) == settings.country) }
+            .sortedWith(ServerChoice.downloadOrder(initial::state,net,now))
+        val spare = ServerChoice.diverse(others,2).map { SpeedSweep.Variant(it,initial.state(it).maskFor(net)) }
+        val light = SpeedSweep.alternatives(current,active.mask,settings,initial.maskStats[net].orEmpty())
+            .map { SpeedSweep.Variant(current,it) }
+        val pool = (light.take(1) + spare + light.drop(1)).take(3)
+        if (pool.isEmpty()) return stale
+        val started = System.currentTimeMillis()
+        val result = kotlinx.coroutines.withTimeoutOrNull(30_000L) {
+            SpeedSweep.compare(start,pool,profile,limit,{ valid() && available() }) { route ->
+                speedStatus.value = if (route == start) "Измеряю скорость" else if (route.server == current)
+                    "Сравниваю маскировки" else "Измеряю скорость резерва"
+                kotlinx.coroutines.withTimeoutOrNull(6500L) {
+                    sampleRoute(route.server,route.mask,settings,profile,limit)
+                }
+            }
+        }
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        if (!valid()) return stale
+        if (result == null || !available()) return incomplete
+        val winner = result.route.server
+        val ctx = kotlinx.coroutines.currentCoroutineContext()
+        fun commit(): Boolean {
+            val stamp = System.currentTimeMillis()
+            var applied = false
+            Store.update { state ->
+                applied = false
+                val x = state.state(winner)
+                if (!ctx.isActive || !valid(state) || winner !in state.servers || x.speedCheckedAt > started ||
+                    x.maskFor(net) != initial.state(winner).maskFor(net) ||
+                    x.checkedAt > started && (!x.works || AutoChecks.rank(x,net,stamp)==2) ||
+                    RouteStabilityMemory.session.cooling(net,winner.id,result.route.mask,stamp)) return@update state
+                val measured = MaskSamplePolicy.adopt(x,net,result.route.mask,stamp,result.proof,
+                    profile.telegram,profile.youtube,true).copy(selected=true)
+                val changes = state.states.toMutableMap()
+                if (winner != current) changes[current.id] = state.state(current).copy(selected=false)
+                changes[winner.id] = measured
+                applied = true
+                state.copy(states=changes)
+            }
+            return applied
+        }
+        if (!result.change) return if (commit()) "Замер · ${mbps(result.baseline.kbps)}" else stale
+        if (!switch(::commit)) return stale
+        val kind = if (winner == current) "Маскировка" else "Сервер"
+        return "$kind · ${mbps(result.baseline.kbps)} → ${mbps(result.proof.kbps)}"
+    }
+
+    /** Test exactly one compatible variant, including its requested engine. Never time a silent fallback. */
+    private suspend fun sampleRoute(server: Server, id: String, settings: Settings,
+                                    profile: AutoCheckProfile, limit: Int): Probe? {
+        val mask = Masks.byId(id)
+        if (id.isNotEmpty() && (mask == null || !Masks.compatible(mask,server))) return null
+        if (ForegroundProbePlan.needsCertificate(server)) return null
+        val (own,port) = dpiForTests(listOf(mask))
+        try {
+            fun ready() = mask == null || !mask.viaByeDpi ||
+                if (mask.dpi==Masks.CURRENT_DPI) port != null &&
+                    (port==Tunnel.byeDpiPort || own.runtimeEngine(mask.dpi).second)
+                else AutoMaskSearchPolicy.engineReady(mask,own.ports) { own.runtimeEngine(it).second }
+            if (!ready()) return null
+            var measured: Probe? = null
+            Tester.real(listOf(server to mask),settings.testUrl,port,own.ports,
+                youtube=profile.youtube,telegram=profile.telegram,requireTelegram=profile.telegram,
+                autoChecks=profile,batch=1,parallel=1,attempts=1,big=true,budgetMs=6500L) { _,p ->
+                if (SpeedSweep.sample(p,profile,limit)) measured = p
+            }
+            return measured?.takeIf { ready() }
+        } finally { own.close() }
+    }
+
     fun speedTest() {
         if (speed.value.running) return
         val port = Tunnel.socks?.port ?: run { speed.value = Speed(text = "Сначала подключитесь"); return }
@@ -514,7 +623,7 @@ object Actions {
                 if (!p.works && budgetMs in 1 until ConnectPolicy.QUICK_BUDGET_MS) return@real
                 probeMemory.record(net, s.id, st.state(s).maskFor(net), p.works, System.currentTimeMillis())
                 runCatching { Brain.learn(net, s, st.state(s), p.works) }
-                if(profile!=null) runCatching { Roki.session.observe(Roki.context(net,profile,profileLimit,st.settings.testUrl),
+                if(profile!=null) runCatching { Roki.session.observe(Roki.liveContext(net,st.settings),
                     st.state(s),profile.verdict(p,profileLimit),Thread.currentThread().isInterrupted) }
                 states.put(s.id) {
                     if (s !in Store.state.value.servers || !Net.matches(app,observed) || profile!=null && !MaskTrialFence.settingsUnchanged(st.settings,Store.state.value.settings) || it.maskFor(net)!=st.state(s).maskFor(net) || !ProbePublication.unchangedExceptPing(it,st.state(s))) it else
@@ -781,11 +890,26 @@ object Actions {
         val st = Store.state.value
         if (st.settings.tunnelOnly || !PhonePower.refresh(app).allowLight || !st.settings.autoOptimize ||
             job?.isActive == true || Tunnel.status.value.state != Tunnel.State.IDLE) return
-        if (st.servers.any { st.state(it).works }) return
+        if (st.settings.mode!=Mode.AUTO || st.settings.torAll || st.settings.warpChain ||
+            (st.servers.isEmpty() && !st.settings.autoUpdateSubs)) return
         launch("Фоновая подготовка") {
             primed.join()
-            if (Store.state.value.servers.isEmpty()) doRefresh(firstReady = { list -> quickTest(list) })
-            else quickTest(Store.state.value.servers)
+            if (warmReserveCount(emptyList())>0) return@launch "Маршрут уже готов"
+            suspend fun prime(list: List<Server>) {
+                val state = Store.state.value
+                if (state.settings.tunnelOnly || !state.settings.autoOptimize || state.settings.mode!=Mode.AUTO ||
+                    Tunnel.status.value.state!=Tunnel.State.IDLE) return
+                val pool=preferred(state,list.filter(AutoEligibility::vlessServer))
+                    .sortedWith(ServerChoice.downloadOrder(state::state,Net.key(app),System.currentTimeMillis()))
+                val top=ServerChoice.diverse(pool,4)
+                val profile=AutoCheckProfile.of(state.settings.autoChecks)
+                kotlinx.coroutines.withTimeoutOrNull(8500L) {
+                    realTest(top,"Готовлю быстрое подключение",big=false,attempts=1,parallel=4,batch=4,
+                        youtube=profile.youtube,telegram=profile.telegram,stopAfter=1,budgetMs=ConnectPolicy.QUICK_BUDGET_MS)
+                }
+            }
+            if (Store.state.value.servers.isEmpty()) doRefresh(firstReady = { list -> prime(list) })
+            else prime(Store.state.value.servers)
             "Короткая подготовка завершена. Полный каталог и скорость проверяются после подключения"
         }
     }
@@ -1251,12 +1375,7 @@ object Actions {
     fun autoConnect(onReady: () -> Unit) {
         val ticket = autoGeneration.incrementAndGet()
         val ready = { if (autoGeneration.get() == ticket) onReady() }
-        runCatching { Report.prime(app); CloudSpeed.loadCached(app) }
-        refreshPublicCloud(foreground = true)
         val st = Store.state.value
-        val network = Net.key(app) to Net.underlying(app)?.toString()
-        val working = AutoEligibility.servicePool(preferred(st,st.servers.filter { st.state(it).works }),
-            { st.state(it) }, network.first, System.currentTimeMillis())
         if (job?.isActive == true) cancel()
         if (st.settings.tunnelOnly && Tunnel.socks == null && st.servers.none(AutoEligibility::vlessServer)) {
             val reason = "Добавьте сервер во вкладке «Серверы». Для личного входного узла выберите ручной режим."
@@ -1264,18 +1383,29 @@ object Actions {
             return
         }
         Tunnel.status.value = Tunnel.Status(Tunnel.State.CONNECTING, "Проверяю серверы…",
-            check = "Простой режим v2: свежий пинг пула и подключение к лучшему, без лишних стратегий")
+            check = "Сравниваю подтверждённую скорость и доступность в текущей сети")
         val preparing = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            if (useWarm(emptyList(),emptySet()) { isActive && autoGeneration.get() == ticket }) {
+                if (com.vlesscardvpn.BuildConfig.DEBUG) android.util.Log.i("E2E","auto warm proof accepted")
+                ready()
+                return@launch
+            }
+            ensureActive()
+            runCatching { Report.prime(app); CloudSpeed.loadCached(app) }
+            refreshPublicCloud(foreground = true)
+            val network = Net.key(app) to Net.underlying(app)?.toString()
+            val working = AutoEligibility.servicePool(preferred(st,st.servers.filter { st.state(it).works }),
+                { st.state(it) }, network.first, System.currentTimeMillis())
             val hints = if (working.isEmpty()) emptyMap() else try {
-                kotlinx.coroutines.withTimeoutOrNull(2600L) {
-                    Tester.fastFilter(working, budgetMs = 2500, foreground = true)
+                kotlinx.coroutines.withTimeoutOrNull(1000L) {
+                    Tester.fastFilter(working, budgetMs = 900, foreground = true)
                 }.orEmpty()
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
               catch (_: Exception) { emptyMap() }
             ensureActive()
             if (autoGeneration.get() != ticket) return@launch
             val sameNetwork = network == (Net.key(app) to Net.underlying(app)?.toString())
-            val candidates = if (sameNetwork) AutoPrimaryPolicy.startPool(working, hints) else emptyList()
+            val candidates = if (sameNetwork) AutoPrimaryPolicy.startWithSpeed(working, hints, st::state, network.first, System.currentTimeMillis(), GameSession.active()) else emptyList()
             if (candidates.isNotEmpty() && selectBest(1, close = true, among = candidates) > 0) {
                 ready()
                 return@launch
@@ -1341,7 +1471,7 @@ object Actions {
                 val freshIds=AutoEligibility.servicePool(snapshot.servers.filter{snapshot.state(it).works},
                     snapshot::state,path.profile,System.currentTimeMillis()).mapTo(HashSet()){it.id}
                 val shortlist=FoundConnectPolicy.shortlist(snapshot.servers,snapshot::state){it.id in freshIds}
-                val candidates=runCatching {Roki.session.order(Roki.context(path.profile,profile,limit,url),shortlist,snapshot::state)}.getOrDefault(shortlist)
+                val candidates=runCatching {Roki.session.order(Roki.liveContext(path.profile,snapshot.settings),shortlist,snapshot::state)}.getOrDefault(shortlist)
                 val found=FoundCandidateLedger(candidates)
                 fun valid()=autoGeneration.get()==ticket && Net.matches(app,path) &&
                     Store.state.value.settings.let {it.mode==Mode.AUTO && com.vlesscardvpn.tor.TorFoundPolicy.key(it)==torKey && it.testUrl==url} &&
@@ -1490,6 +1620,19 @@ object Actions {
         val now = System.currentTimeMillis()
         val net = Net.key(app)
         val bad = failed.mapTo(HashSet()) { it.id }
+        val ctx = kotlinx.coroutines.currentCoroutineContext()
+        if (useWarm(failed,attempted) { ctx.isActive }) {
+            attempted.addAll(Store.state.value.selected.map { it.id })
+            onStep("использую проверенный резерв")
+            return 1
+        }
+        val current = failed.singleOrNull()
+        if (current!=null && current.id !in attempted && useReadyMask(current) { ctx.isActive }) {
+            attempted.add(current.id)
+            onStep("использую проверенную маскировку")
+            return 1
+        }
+        ctx.ensureActive()
         val st = Store.state.value
         val pool = AutoEligibility.servicePool(
             preferred(st, st.servers.filter { it.id !in bad && it.id !in attempted }),
@@ -1498,8 +1641,9 @@ object Actions {
         onStep("свежий пинг пула (${pool.size} серверов)")
         val fresh = runCatching { Tester.fastFilter(pool, budgetMs = 2500, foreground = true) }.getOrDefault(emptyMap())
         val alive = pool.filter { (fresh[it.id] ?: 0) > 0 }.sortedBy { fresh[it.id] ?: Int.MAX_VALUE }
-        if (alive.isEmpty()) { attempted.addAll(pool.map { it.id }); return 0 }
-        onStep("живых ${alive.size}, лучший ${alive.first().address}")
+        ctx.ensureActive()
+        if (alive.isEmpty()) { attempted.addAll(bad); return 0 }
+        onStep("доступно ${alive.size}, выбираю лучший маршрут")
         val picked = selectBest(1, close = true, among = alive)
         if (picked > 0) attempted.addAll(Store.state.value.selected.map { it.id })
         return picked
@@ -2013,19 +2157,20 @@ object Actions {
     }
 
     /** Fast rescue after the first native batch failed. No download, source refresh or full mask sweep; bounded Hello evolution is opt-in. */
-    private suspend fun quickMaskRescue(candidates:List<Server>, net:String, network:String?, includeCurrent:Boolean=false):Server? {
+    private suspend fun quickMaskRescue(candidates:List<Server>, net:String, network:String?, includeCurrent:Boolean=false, reserveOnly:Boolean=false):Server? {
         val start=Store.state.value
         if(start.settings.mode!=Mode.AUTO) return null
         val expected=candidates.associate {it.id to start.state(it).maskFor(net)}
         val pinned=pinCertificates(candidates.take(2))
         val profile=AutoChecks.current
         val profileLimit=AutoLatencyPolicy.MAX_MS
-        val memoryContext=Roki.context(net,profile,profileLimit,start.settings.testUrl)
+        val memoryContext=Roki.liveContext(net,start.settings)
         val engine=DpiProxy(app)
         val trialStarted=android.os.SystemClock.elapsedRealtime()
         val alternatives=pinned.map {server->
             val available=AutoMaskSearchPolicy.pool(server,expected[server.id].orEmpty(),start.settings,engine::available)
-            val ids=MaskExperiment.memory.choose(memoryContext,network,server.id,available.map {it.id},trialStarted)
+            val eligible=if(reserveOnly) available.filter { Masks.byId(it.id)!=null } else available
+            val ids=MaskExperiment.memory.choose(memoryContext,network,server.id,eligible.map {it.id},trialStarted)
             ids.mapNotNull {id->available.firstOrNull {it.id==id}}.map {server to it}
         }
         val current=pinned.map {server->server to Masks.byId(expected[server.id].orEmpty())}
@@ -2066,7 +2211,7 @@ object Actions {
                     if(mask!=null && mask.id!=expected[server.id]) MaskExperiment.memory.observe(memoryContext,network,server.id,mask.id,started.getValue(i),
                         android.os.SystemClock.elapsedRealtime(),verdict,
                         if(profile.accepts(p,profileLimit)) maxOf(p.realMs,p.tgMs) else null)
-                    Roki.session.observe(Roki.context(net,profile,profileLimit,start.settings.testUrl),start.state(server),verdict)
+                    Roki.session.observe(Roki.liveContext(net,start.settings),start.state(server),verdict)
                     if(AutoChecks.accepts(p)) winner.compareAndSet(null,i to p)
                 }
             }
@@ -2083,7 +2228,8 @@ object Actions {
         Store.update {state->
             committed=false
             val current=state.state(server)
-            if(!MaskTrialFence.settingsUnchanged(start.settings,state.settings) ||
+            if(reserveOnly && (current.selected || job?.isActive==true || Tunnel.status.value.state!=Tunnel.State.CONNECTED) ||
+                !MaskTrialFence.settingsUnchanged(start.settings,state.settings) ||
                 !MaskTrialFence.serverUnchanged(server,state.servers) ||
                 !MaskSamplePolicy.unchanged(current,start.state(server),net)) state else {
                 val generated=mask!=null && mask.auto && Masks.byId(maskId)==null
@@ -2174,49 +2320,49 @@ object Actions {
     private suspend fun tuneAutoMask(server: Server, net: String, network: String?) {
         var expected=Store.state.value.state(server)
         val settings=Store.state.value.settings
-        if(settings.mode!=Mode.AUTO) return
+        if(settings.mode!=Mode.AUTO || settings.torAll || settings.warpChain) return
         val pinned=Store.state.value.servers.firstOrNull{it.id==server.id} ?: return
-        fun valid():Boolean = Net.key(app)==net && Net.underlying(app)?.toString()==network &&
+        val path=Net.observation(app) ?: return
+        val profile=AutoCheckProfile.of(settings.autoChecks)
+        val limit=AutoLatencyPolicy.MAX_MS
+        fun valid():Boolean = path.profile==net && path.handle==network && Net.matches(app,path) &&
             !SessionHold.active() && !GameSession.active() && PhonePower.refresh(app).let{it.allowLight && !it.deferTraffic} &&
-            Store.state.value.settings.mode==Mode.AUTO
+            MaskTrialFence.settingsUnchanged(settings,Store.state.value.settings) && pinned in Store.state.value.servers
         suspend fun sample(id:String):Probe? {
             if(!valid()) return null
-            var result:Probe?=null
-            kotlinx.coroutines.withTimeoutOrNull(2100L) {
-                Tester.real(listOf(pinned to Masks.byId(id)),settings.testUrl,null,
-                    youtube=false,telegram=true,requireTelegram=true,autoChecks=AutoChecks.current,batch=1,parallel=1,attempts=1,big=true,budgetMs=2000) {_,p->result=p}
-            }
-            return result?.takeIf {valid() && AutoChecks.accepts(it) && it.bigOk==true && it.kbps>0}
+            return kotlinx.coroutines.withTimeoutOrNull(3500L) {
+                sampleRoute(pinned,id,settings,profile,limit)
+            }?.takeIf { valid() }
         }
         // A speed-only replacement needs a measured current baseline, not an old/global kbps hint.
-        if(ServerChoice.measuredSpeed(expected,net,System.currentTimeMillis())<=0) {
+        if(AutoSelection.needsSample(expected,net,System.currentTimeMillis())) {
             val baseline=sample(expected.maskFor(net)) ?: return
             var committed=false
             val prior=expected
             Store.setState(server.id) {current->
-                if(valid() && MaskSamplePolicy.unchanged(current,prior,net)) {
+                if(valid() && MaskSamplePolicy.unchanged(current,prior,net) && current.speedCheckedAt==prior.speedCheckedAt) {
                     committed=true
-                    MaskSamplePolicy.adopt(current,net,prior.maskFor(net),System.currentTimeMillis(),baseline,true,false,true)
+                    MaskSamplePolicy.adopt(current,net,prior.maskFor(net),System.currentTimeMillis(),baseline,profile.telegram,profile.youtube,true)
                 } else current
             }
             if(!committed) return
             expected=Store.state.value.state(server)
         }
-        for(id in AutoRoutePolicy.maskTrials(pinned,expected.maskFor(net),settings)) {
+        for(id in SpeedSweep.alternatives(pinned,expected.maskFor(net),settings,Store.state.value.maskStats[net].orEmpty())) {
             if(!valid()) return
             val first=sample(id) ?: continue
             if(!AutoRoutePolicy.improved(expected,net,System.currentTimeMillis(),first)) continue
             val second=sample(id) ?: continue
-            val confirmed=MaskSamplePolicy.confirmed(first,second) ?: continue
+            val confirmed=MaskSamplePolicy.confirmed(first,second,profile,limit) ?: continue
             val prior=expected
             var committed=false
             Store.setState(server.id) {current->
-                if(valid() && MaskSamplePolicy.unchanged(current,prior,net) && AutoRoutePolicy.improved(current,net,System.currentTimeMillis(),confirmed)) {
+                if(valid() && MaskSamplePolicy.unchanged(current,prior,net) && current.speedCheckedAt==prior.speedCheckedAt && AutoRoutePolicy.improved(current,net,System.currentTimeMillis(),confirmed)) {
                     committed=true
-                    MaskSamplePolicy.adopt(current,net,id,System.currentTimeMillis(),confirmed,true,false,true)
+                    MaskSamplePolicy.adopt(current,net,id,System.currentTimeMillis(),confirmed,profile.telegram,profile.youtube,true)
                 } else current
             }
-            if(committed) expected=Store.state.value.state(server)
+            if(committed) return
         }
     }
 
@@ -2227,7 +2373,7 @@ object Actions {
         val observation=Net.observation(app) ?: return emptyList()
         val cached=WarmReserveMemory.session.candidates(observation,st.servers,{st.state(it).maskFor(net)},MaskTrialFence.context(st.settings),
             android.os.SystemClock.elapsedRealtime()).mapTo(HashSet()) {it.id}
-        return preferred(st, st.servers.filter { it.id !in ids && it.id !in cached }).filter {server->
+        return preferred(st, st.servers.filter { it.id !in ids && it.id !in cached && AutoEligibility.vlessServer(it) }).filter {server->
             !probeMemory.cooling(net,server.id,st.state(server).maskFor(net),stamp) &&
             !RouteStabilityMemory.session.cooling(net,server.id,st.state(server).maskFor(net),stamp) &&
             (!AutoChecks.current.telegram || !TelegramRouteMemory.cooling(net,server.id,st.state(server).maskFor(net),stamp)) &&
@@ -2235,13 +2381,111 @@ object Actions {
         }
     }
     fun standbyPoolSize(used: List<Server>): Int = standbyPool(used).size
+    val readyMask = MutableStateFlow<WarmMask?>(null)
+
+    /** Two light alternatives at most. A success is held in RAM without modifying the running route. */
+    suspend fun prepareMask(server: Server) {
+        val st=Store.state.value
+        val cfg=st.settings
+        val path=Net.observation(app) ?: return
+        val active=Tunnel.status.value.activeRoute ?: return
+        val runtime=MaskRuntimeEvidence.state.value
+        val profile=AutoCheckProfile.of(cfg.autoChecks)
+        val limit=AutoLatencyPolicy.MAX_MS
+        if (!cfg.autoHeal || cfg.torAll || cfg.warpChain || active.serverId!=server.id || active.network!=path.profile ||
+            active.mux!=cfg.mux || runtime.entries.any { it.fallback } || !AutoEligibility.vlessServer(server)) return
+        fun valid():Boolean {
+            val state=Store.state.value
+            val live=Tunnel.status.value
+            return live.state==Tunnel.State.CONNECTED && live.checkOk==true && live.activeRoute==active &&
+                job?.isActive!=true && !speed.value.running && MaskRuntimeEvidence.matches(runtime) &&
+                Net.matches(app,path) && MaskTrialFence.settingsUnchanged(cfg,state.settings) && state.settings.autoHeal &&
+                state.selected.singleOrNull()==server && state.state(server).maskFor(path.profile)==active.mask &&
+                !GameSession.active() && !SessionHold.active() && StandbyPreparationPolicy.mayPrepare(true,PhonePower.refresh(app))
+        }
+        if(!valid()) return
+        val variants=SpeedSweep.alternatives(server,active.mask,cfg,st.maskStats[path.profile].orEmpty())
+            .filter { it.isNotEmpty() && !RouteStabilityMemory.session.cooling(path.profile,server.id,it,System.currentTimeMillis()) }
+            .mapNotNull { Masks.byId(it) }.filter { !it.viaByeDpi && !it.mux && Masks.compatible(it,server) }
+            .map { server to it }
+        if(variants.isEmpty()) return
+        val winner=java.util.concurrent.atomic.AtomicReference<Pair<String,Probe>?>(null)
+        Tester.real(variants,cfg.testUrl,null,emptyMap(),youtube=profile.youtube,telegram=profile.telegram,
+            requireTelegram=profile.telegram,autoChecks=profile,parallel=2,batch=2,big=false,attempts=1,stopAfter=1,budgetMs=6500L) { i,p ->
+            if(p!=Tester.SKIPPED && p.autoChecksKey==AutoChecks.key(profile,limit) && profile.accepts(p,limit))
+                winner.compareAndSet(null,variants[i].second.id to p)
+        }
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        val (id,proof)=winner.get() ?: return
+        if (!valid()) return
+        readyMask.value=WarmMask(server,active.mask,id,proof,path,cfg,System.currentTimeMillis(),android.os.SystemClock.elapsedRealtime())
+        Store.recordMasks(path.profile,listOf(id to true))
+        if (com.vlesscardvpn.BuildConfig.DEBUG) android.util.Log.i("E2E","alternate mask verified")
+    }
+
+    private fun useReadyMask(server:Server, valid:()->Boolean):Boolean {
+        val proof=readyMask.value ?: return false
+        if(!readyMask.compareAndSet(proof,null)) return false
+        val net=proof.path.profile
+        val id=proof.alternate
+        val mask=Masks.byId(id) ?: return false
+        if(!Masks.compatible(mask,server) || mask.viaByeDpi || mask.mux) return false
+        var applied=false
+        Store.update { state ->
+            applied=false
+            val x=state.state(server)
+            val stamp=System.currentTimeMillis()
+            if(!valid() || state.selected.singleOrNull()!=server || !AutoEligibility.vlessServer(server) ||
+                !proof.valid(server,x.maskFor(net),Net.observation(app),state.settings,stamp,android.os.SystemClock.elapsedRealtime()) ||
+                RouteStabilityMemory.session.cooling(net,server.id,id,stamp) ||
+                AutoChecks.current.telegram && TelegramRouteMemory.cooling(net,server.id,id,stamp)) return@update state
+            val profile=AutoCheckProfile.of(state.settings.autoChecks)
+            val adopted=MaskSamplePolicy.adopt(x,net,id,proof.stamp,proof.sample,profile.telegram,profile.youtube,false)
+            applied=true
+            state.copy(states=state.states+(server.id to adopted))
+        }
+        return applied && valid() && Net.matches(app,proof.path)
+    }
+
+    private fun warmRoutes(used: Collection<Server>, path: NetworkHandoff.Snapshot, st: AppState): List<Server> {
+        if (st.settings.mode != Mode.AUTO || st.settings.torAll || st.settings.warpChain) return emptyList()
+        val net = path.profile
+        val now = System.currentTimeMillis()
+        val cached = WarmReserveMemory.session.candidates(path,st.servers,
+            { st.state(it).maskFor(net) },MaskTrialFence.context(st.settings),android.os.SystemClock.elapsedRealtime())
+        return AutoEligibility.servicePool(cached,st::state,net,now).filter { server ->
+            val x = st.state(server)
+            val mask = x.maskFor(net)
+            used.none { it.id == server.id } && AutoEligibility.vlessServer(server) &&
+                AutoChecks.rank(x,net,now) == 0 &&
+                !RouteStabilityMemory.session.cooling(net,server.id,mask,now) &&
+                (!AutoChecks.current.telegram || !TelegramRouteMemory.cooling(net,server.id,mask,now))
+        }
+    }
+
     fun warmReserveCount(used: List<Server>): Int {
-        val observation=Net.observation(app) ?: return 0
-        val st=Store.state.value; val now=System.currentTimeMillis()
-        return WarmReserveMemory.session.candidates(observation,st.servers.filter {s->used.none {it.id==s.id}},
-            {st.state(it).maskFor(observation.profile)},MaskTrialFence.context(st.settings),android.os.SystemClock.elapsedRealtime())
-            .count { st.state(it).works && AutoChecks.rank(st.state(it),observation.profile,now)==0 &&
-                AutoChecks.accepts(st.state(it)) && !RouteStabilityMemory.session.cooling(observation.profile,it.id,st.state(it).maskFor(observation.profile),now) }
+        val path = Net.observation(app) ?: return 0
+        return warmRoutes(used,path,Store.state.value).size
+    }
+
+    /** Consume one recent proof atomically. Never let a ping or stale profile win admission. */
+    private fun useWarm(used: Collection<Server>, attempted: Set<String>, valid: () -> Boolean = { true }): Boolean {
+        val path = Net.observation(app) ?: return false
+        val initial = Store.state.value
+        val pool = preferred(initial,warmRoutes(used,path,initial).filter { it.id !in attempted })
+            .sortedWith(ServerChoice.downloadOrder(initial::state,path.profile,System.currentTimeMillis()))
+        val best = AutoPrimaryPolicy.startWithSpeed(pool,emptyMap(),initial::state,path.profile,
+            System.currentTimeMillis(),GameSession.active()).firstOrNull() ?: return false
+        var applied = false
+        Store.update { state ->
+            applied = false
+            if (!valid() || !Net.matches(app,path) || !MaskTrialFence.settingsUnchanged(initial.settings,state.settings) ||
+                best !in warmRoutes(used,path,state)) return@update state
+            applied = true
+            state.copy(states = state.states.mapValues { (id,x) -> x.copy(selected = id == best.id) })
+        }
+        if (applied) WarmReserveMemory.session.remove(listOf(best.id))
+        return applied && valid() && Net.matches(app,path)
     }
 
     /** Find a VERIFIED spare while the existing TUN stays up. Selection changes only after returning success. */
@@ -2278,8 +2522,28 @@ object Actions {
         reserveStatus.value="Резервы: готовы $warm · проверяю запасной маршрут"
         try {
             kotlinx.coroutines.withTimeoutOrNull(StandbyPreparationPolicy.passTimeoutMs(candidates.size)) {
-                realTest(candidates,"Подготовка резерва",big=false,youtube=false,telegram=true,attempts=1,stopAfter=1,
-                    budgetMs=ConnectPolicy.QUICK_BUDGET_MS,onFirst={ found=it })
+                val profile=AutoCheckProfile.of(st.settings.autoChecks)
+                val failed=java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+                realTest(candidates,"Подготовка резерва",big=false,youtube=profile.youtube,telegram=profile.telegram,
+                    parallel=4,batch=8,attempts=1,stopAfter=1,budgetMs=ConnectPolicy.QUICK_BUDGET_MS,
+                    onSuccess={ found=it }, onCandidateResult={ server,_,ok,_ -> if(!ok) failed.add(server.id) })
+                if(found==null && failed.isNotEmpty() && job?.isActive!=true && Net.matches(app,observation) &&
+                    MaskTrialFence.settingsUnchanged(st.settings,Store.state.value.settings) &&
+                    !GameSession.active() && !SessionHold.active() && StandbyPreparationPolicy.mayPrepare(true,PhonePower.refresh(app))) {
+                    val retry=candidates.filter {it.id in failed && !Store.state.value.state(it).selected}.take(2)
+                    if(retry.isEmpty()) return@withTimeoutOrNull
+                    reserveStatus.value="Проверяю другие маскировки для резерва"
+                    val spare=quickMaskRescue(retry,net,Net.underlying(app)?.toString(),reserveOnly=true)
+                        ?: return@withTimeoutOrNull
+                    val live=Store.state.value
+                    val x=live.state(spare)
+                    if (!x.selected && spare in live.servers && Net.matches(app,observation) &&
+                        MaskTrialFence.settingsUnchanged(st.settings,live.settings) && AutoChecks.accepts(x)) {
+                        WarmReserveMemory.session.record(observation,spare,x.maskFor(net),MaskTrialFence.context(live.settings),
+                            android.os.SystemClock.elapsedRealtime())
+                        found=spare
+                    }
+                }
             }
         } finally {
             // An explicit search may have started while this bounded background pass was finishing.
@@ -2323,7 +2587,7 @@ object Actions {
         val c = st.settings.country
         val preferred=if(c.isEmpty()) safe else safe.filter { Countries.of(it.name) == c }.ifEmpty { safe }
         return if(st.settings.mode==Mode.AUTO) runCatching {Roki.session.order(
-            Roki.context(Net.key(app),AutoChecks.current,AutoLatencyPolicy.MAX_MS,st.settings.testUrl),preferred,st::state)}.getOrDefault(preferred) else preferred
+            Roki.liveContext(Net.key(app),st.settings),preferred,st::state)}.getOrDefault(preferred) else preferred
     }
 
     /** Countries of the working servers, most servers first: (ISO, count). */

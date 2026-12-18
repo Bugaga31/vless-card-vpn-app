@@ -91,6 +91,35 @@ fun ConnectionOverview(status:Tunnel.Status,hideRoute:Boolean,modeLabel:String,o
             }
             RouteSummary(status, settings, runtime.tunActive && runtime.config == MaskRuntimeEvidence.Config.CORE_STARTED,
                 openSettings, reconnect)
+            if (on && status.activeRoute != null && settings.mode==com.vlesscardvpn.model.Mode.AUTO) {
+                val number by Actions.readyReserves.collectAsState()
+                val speed by Actions.speedStatus.collectAsState()
+                val target = StandbyPreparationPolicy.TARGET
+                val ready = number.coerceIn(0,target)
+                val spareMask by Actions.readyMask.collectAsState()
+                val mask = status.activeRoute.mask
+                val label = when {
+                    runtime.entries.any { it.fallback } -> "запасная"
+                    mask.isEmpty() -> "из профиля"
+                    else -> com.vlesscardvpn.xray.Masks.byId(mask)?.title ?: "своя"
+                }
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha=.46f)).padding(12.dp),
+                    verticalArrangement=Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                        Text("Резервы · $ready из $target",Modifier.weight(1f),style=MaterialTheme.typography.titleSmall)
+                        repeat(target) { index ->
+                            Box(Modifier.size(22.dp,6.dp).clip(CircleShape).background(if (index<ready) Good
+                                else MaterialTheme.colorScheme.outlineVariant))
+                        }
+                    }
+                    Text("Маскировка · $label",style=MaterialTheme.typography.bodyMedium)
+                    if (spareMask?.let { it.server.id==status.activeRoute.serverId &&
+                            it.valid(it.server,mask,Net.observation(ctx),settings,System.currentTimeMillis(),now) } == true)
+                        Text("Запасная маскировка готова",style=MaterialTheme.typography.labelLarge,color=Good)
+                    if (speed.isNotBlank()) Text(speed,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.primary)
+                }
+            }
             if(status.check.isNotBlank()) Text(status.check,
                 style=MaterialTheme.typography.bodyMedium,
                 color=when(status.checkOk) {true->MaterialTheme.colorScheme.primary

@@ -13,6 +13,7 @@ object Tunnel {
         val checkOk: Boolean? = null,
         val since: Long = 0,
         val privacy: RoutePrivacy? = null,
+        val activeRoute: SpeedSweep.Active? = null,
     )
     val status = MutableStateFlow(Status())
     @Volatile var byeDpiPort: Int? = null

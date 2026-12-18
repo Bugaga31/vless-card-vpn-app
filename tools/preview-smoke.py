@@ -5,7 +5,7 @@ import subprocess
 import time
 import xml.etree.ElementTree as ET
 
-pkg = "com.vlesscardvpn.preview503"
+pkg = "com.vlesscardvpn.preview504"
 out = Path("preview-out")
 
 
@@ -50,7 +50,7 @@ def launch():
 
 if __name__ == "__main__":
     adb("wait-for-device")
-    adb("install", str(out / "vless-card-2.0.3-preview-universal.apk"))
+    adb("install", str(out / "vless-card-2.0.4-preview-universal.apk"))
     adb("shell", "pm", "grant", pkg, "android.permission.POST_NOTIFICATIONS")
     # Keep real subscriptions and background network probes off the emulator.
     adb("shell", "svc", "wifi", "disable")

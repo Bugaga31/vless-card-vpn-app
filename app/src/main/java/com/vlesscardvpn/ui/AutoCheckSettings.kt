@@ -34,7 +34,7 @@ fun AutoCheckSettings() {
                     modifier=Modifier.semantics {contentDescription="Проверять одновременно до $n серверов"},label={Text(n.toString())})
             }
         }
-        Text("По умолчанию 20. Сейчас до $slots одновременно; выбранный предел $parallel. Новый лимит действует со следующей волны. Внутренняя оптимизация, нагрев и звонки больше не урезают выбранное число; системные ограничения Android остаются.",style=MaterialTheme.typography.bodyMedium)
+        Text("По умолчанию ${ProbeConcurrencyPolicy.DEFAULT}. Сейчас до $slots одновременно. Новый лимит действует со следующей волны.",style=MaterialTheme.typography.bodyMedium)
         Text("В одном тестовом ядре создаются только проверяемые маршруты. Первый подходящий сервер останавливает ненужные пробы; это снижает лишнюю нагрузку, но не гарантирует отсутствие нагрева.",style=MaterialTheme.typography.bodyMedium)
         Text("Быстрая массовая проверка TCP",style=MaterialTheme.typography.titleMedium)
         Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -45,7 +45,17 @@ fun AutoCheckSettings() {
         }
         Text("Для кнопки «Проверить все»: выбрано до $tcpParallel TCP-соединений; сейчас ${tcpNow?.let { "доступно до $it" } ?: "подсчитываю доступный предел"}. При нехватке памяти или файлов Android предел снижается. TCP не подтверждает работу VPN: полная проверка через Xray идёт отдельно, с лимитом выше.",style=MaterialTheme.typography.bodyMedium)
         Text("Что проверять в Авто",style=MaterialTheme.typography.titleMedium)
-        Text("ROKI · эксперимент на подграфе FlyWire. Учится на завершённых проверках этой сессии и меняет только порядок кандидатов после 8 результатов. Не целый мозг мухи; неизвестные проверки не разрешает.",style=MaterialTheme.typography.bodyMedium)
+        val roki by produceState(RokiRanker.Stats(0,0,0),settings) {
+            while (true) {
+                value = withContext(Dispatchers.IO) { Roki.session.stats(Roki.liveContext(Net.key(ctx),settings)) }
+                kotlinx.coroutines.delay(3000)
+            }
+        }
+        Text("ROKI · " + if (roki.ready) "сортирует серверы" else "собирает данные",
+            style=MaterialTheme.typography.titleSmall, color=MaterialTheme.colorScheme.primary)
+        Text("В этой сети за сеанс — ${roki.samples} проверок. Успешно ${roki.passes}, не пройдено ${roki.misses}. " +
+            "Модель FlyWire меняет порядок после 8 проверок, включая минимум 2 успеха и 2 отказа. Все выбранные проверки остаются обязательными.",
+            style=MaterialTheme.typography.bodyMedium)
         Text("HTTPS проверяется всегда. Выбранные проверки обязательны для нового сервера и резервов.",style=MaterialTheme.typography.bodyMedium)
         listOf("telegram" to "Telegram · ответ дата-центра", "stability" to "Telegram · устойчивость серии",
             "voice" to "Звонки · доступность UDP", "discord" to "Discord · gateway", "youtube" to "YouTube · веб-доступ", "instagram" to "Instagram · веб-доступ").forEach {(id,title)->

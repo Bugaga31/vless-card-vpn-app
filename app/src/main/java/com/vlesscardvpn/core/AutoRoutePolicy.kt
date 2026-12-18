@@ -29,16 +29,23 @@ object AutoRoutePolicy {
     fun maskTrials(server: Server, current: String, settings: Settings): List<String> {
         if (server.protocol !in setOf("vless", "vmess", "trojan")) return emptyList()
         val allowed = Masks.searchOrder(false, server, settings.maskFamilies, settings.maskFps).map { it.id }.toSet()
-        val nativeChrome = server.fp.ifEmpty { "chrome" } == "chrome"
-        return listOf("", "chrome.n", "chrome.hello.fast").filter { id ->
-            id != current && (id.isEmpty() || id in allowed) &&
-                !(nativeChrome && (id == "chrome.n" || id.isEmpty() && current == "chrome.n"))
-        }.take(2)
+        val fp = server.fp.ifEmpty { "chrome" }
+        val native = if (current.isNotEmpty() && current != "$fp.n") listOf("") else emptyList()
+        if (server.security !in setOf("tls", "reality")) return native
+        val options = listOf("$fp.hello.fast", "$fp.hello.coarse", "$fp.hello.balanced")
+        val alternative = options.firstOrNull { id ->
+            id != current && id in allowed && Masks.byId(id)?.let { mask ->
+                mask.fingerprint == fp && mask.sni.isEmpty() && mask.alpn.isEmpty() &&
+                    !mask.mux && !mask.viaByeDpi && !mask.hasNoise && Masks.compatible(mask,server)
+            } == true
+        }
+        return native + listOfNotNull(alternative)
     }
 
     /** Only an isolated, full successful download can replace the current mask. */
-    fun improved(current: ServerState, net: String, now: Long, sample: Probe): Boolean =
-        AutoLatencyPolicy.accepts(sample) && sample.bigOk == true && sample.kbps > 0 &&
+    fun improved(current: ServerState, net: String, now: Long, sample: Probe,
+                 profile: AutoCheckProfile = AutoChecks.current, limit: Int = AutoLatencyPolicy.MAX_MS): Boolean =
+        profile.accepts(sample,limit) && sample.bigOk == true && sample.kbps > 0 &&
             ServerChoice.measuredSpeed(current, net, now).let { old ->
                 old <= 0 || sample.kbps.toLong() >= old.toLong() * 120 / 100 && sample.kbps.toLong() - old >= 256
             }

@@ -13,8 +13,8 @@ object MaskSamplePolicy {
         val measured=trustedSpeed && sample.bigOk==true && sample.kbps>0
         return current.copy(autoChecksKey=sample.autoChecksKey,autoChecksAt=if(sample.autoChecksKey.isNotEmpty()) now else 0,maskId=mask,netMasks=current.netMasks+(net to mask),realMs=sample.realMs,
             bigOk=sample.bigOk,tgOk=if(telegramSampled) sample.tgOk else null,tgMs=if(telegramSampled) sample.tgMs else 0,ytOk=if(youtubeSampled || sample.autoChecksKey.isNotEmpty()) sample.ytOk else null,
-            serviceNetwork=if(telegramSampled || youtubeSampled) net else "",
-            serviceMask=if(telegramSampled || youtubeSampled) mask else "",serviceCheckedAt=if(telegramSampled || youtubeSampled) now else 0,
+            serviceNetwork=if(telegramSampled || youtubeSampled || sample.autoChecksKey.isNotEmpty()) net else "",
+            serviceMask=if(telegramSampled || youtubeSampled || sample.autoChecksKey.isNotEmpty()) mask else "",serviceCheckedAt=if(telegramSampled || youtubeSampled || sample.autoChecksKey.isNotEmpty()) now else 0,
             kbps=if(measured) sample.kbps else 0,speedNetwork=if(measured) net else "",
             speedMask=if(measured) mask else "",speedCheckedAt=if(measured) now else 0,checkedAt=now)
     }
@@ -24,7 +24,9 @@ object MaskSamplePolicy {
     fun needsConfirmation(candidates:Int,pinned:Int,strict:Boolean):Boolean = candidates>0 && (strict || candidates>pinned/2)
 
     /** Both isolated samples must complete; the more conservative measured throughput is used. */
-    fun confirmed(first:Probe,second:Probe):Probe? = if(AutoLatencyPolicy.accepts(first) && AutoLatencyPolicy.accepts(second) && first.works && second.works && first.bigOk==true && second.bigOk==true &&
-        first.tgOk==true && second.tgOk==true && first.kbps>0 && second.kbps>0)
+    fun confirmed(first:Probe,second:Probe,profile:AutoCheckProfile=AutoChecks.current,
+                  limit:Int=AutoLatencyPolicy.MAX_MS):Probe? =
+        if(profile.accepts(first,limit) && profile.accepts(second,limit) && first.bigOk==true && second.bigOk==true &&
+        first.autoChecksKey==second.autoChecksKey && first.kbps>0 && second.kbps>0)
         second.copy(kbps=minOf(first.kbps,second.kbps)) else null
 }

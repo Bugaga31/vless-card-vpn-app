@@ -14,6 +14,10 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.LinkProperties
 import com.vlesscardvpn.core.NetworkHandoff
+import com.vlesscardvpn.core.SpeedSweep
+import com.vlesscardvpn.core.SessionHold
+import com.vlesscardvpn.core.GameSession
+import com.vlesscardvpn.core.PhonePower
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -456,7 +460,9 @@ class TunnelService : VpnService() {
             if (!keepTun) com.vlesscardvpn.core.SessionMeter.reset()
             connectedElapsed = android.os.SystemClock.elapsedRealtime()
             Tunnel.status.value = Tunnel.Status(Tunnel.State.CONNECTED, "Подключено", route, "Проверяю интернет…", null, since,
-                privacy = com.vlesscardvpn.core.RoutePrivacy.from(settings))
+                privacy = com.vlesscardvpn.core.RoutePrivacy.from(settings),
+                activeRoute = used.singleOrNull()?.takeIf { automatic && !settings.torAll && measuredChain == null && warpHop == null }
+                    ?.let { (server,mask) -> com.vlesscardvpn.core.SpeedSweep.Active(server.id, mask?.id.orEmpty(), settings.mux, network) })
             watchScreen()
             foreground(if (settings.quietNotification) "Активно" else "Подключено · $route")
             connectPhase = "notification"
@@ -1433,7 +1439,7 @@ class TunnelService : VpnService() {
 
     private fun scheduleOptimize(firstDelay: Long = 30_000) {
         val settings = Store.state.value.settings
-        if(settings.mode==Mode.AUTO) {optJob?.cancel();optJob=null;com.vlesscardvpn.core.BackgroundOptimization.clear();return}
+        if(settings.mode==Mode.AUTO) {com.vlesscardvpn.core.BackgroundOptimization.clear(); return} // The Auto scout owns idle comparisons.
         if (!com.vlesscardvpn.core.BackgroundRunPolicy.enabled(settings.mode == Mode.AUTO,settings.autoOptimize,
                 settings.torAll || settings.mode == Mode.BYEDPI || settings.mode == Mode.HYBRID)) {
             optJob?.cancel(); optJob = null
@@ -1776,7 +1782,9 @@ class TunnelService : VpnService() {
     private fun prepareStandbySoon() {
         val now=android.os.SystemClock.elapsedRealtime()
         if(!com.vlesscardvpn.core.StandbyPreparationPolicy.due(now,standbyAttemptAt,Actions.warmReserveCount(usedServers),
-                standbyJob?.isActive==true || Actions.running.value || checkJob?.isActive==true || chainMeasuring)) return
+                standbyJob?.isActive==true || sweepJob?.isActive==true || Actions.running.value ||
+                Actions.speed.value.running || checkJob?.isActive==true || chainMeasuring ||
+                SessionHold.active() || GameSession.active() || Tunnel.status.value.checkOk!=true)) return
         standbyAttemptAt=now
         val sampledCore=core; val sampledEpoch=chainEpoch.get(); val servers=usedServers.toList()
         val sampledNetwork=Net.observation(this@TunnelService)
@@ -1795,6 +1803,8 @@ class TunnelService : VpnService() {
                                 val passStarted=android.os.SystemClock.elapsedRealtime()
                                 Actions.prepareStandby(servers)
                                 val after=Actions.warmReserveCount(servers)
+                                if (core===sampledCore && Net.matches(this@TunnelService,sampledNetwork))
+                                    Actions.readyReserves.value=after
                                 if(BuildConfig.DEBUG) Log.i("E2E","standby wave=$now pass=${pass+1} before=$before after=$after start=$passStarted end=${android.os.SystemClock.elapsedRealtime()}")
                                 if (!com.vlesscardvpn.core.StandbyPreparationPolicy.continueAfter(before,after)) return@withTimeoutOrNull
                                 before=after
@@ -1808,11 +1818,82 @@ class TunnelService : VpnService() {
         }
     }
 
+    private var maskAttempt: Long? = null
+    private fun prepareAlternate(now: Long) {
+        val state=Store.state.value
+        val cfg=state.settings
+        val active=Tunnel.status.value.activeRoute ?: return
+        val server=usedServers.singleOrNull() ?: return
+        if (!cfg.autoHeal || cfg.mode!=Mode.AUTO || active.serverId!=server.id ||
+            Tunnel.status.value.checkOk!=true || standbyJob?.isActive==true || sweepJob?.isActive==true ||
+            checkJob?.isActive==true || Actions.running.value || Actions.speed.value.running ||
+            SessionHold.active() || GameSession.active() || chainMeasuring) return
+        val prior=Actions.readyMask.value
+        if(prior!=null) {
+            if(prior.valid(server,active.mask,Net.observation(this),cfg,System.currentTimeMillis(),now)) return
+            Actions.readyMask.compareAndSet(prior,null)
+        }
+        if(maskAttempt?.let { now-it in 0 until 60_000L }==true) return
+        if(!com.vlesscardvpn.core.StandbyPreparationPolicy.mayPrepare(true,PhonePower.refresh(this))) return
+        maskAttempt=now
+        standbyJob=scope.launch {
+            kotlinx.coroutines.withTimeoutOrNull(9000L) { Actions.prepareMask(server) }
+        }
+    }
+
+    private var sweepJob: Job? = null
+    private var lastSweep: Long? = null
+    private var sweepPath: NetworkHandoff.Snapshot? = null
+
+    /** Do not make a user wait for speed probes. One round per path in this session. */
+    private fun compareWhenQuiet(counters: LongArray) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        val live = Tunnel.status.value
+        val cfg = Store.state.value.settings
+        if (live.activeRoute == null || live.checkOk != true || cfg.mode != Mode.AUTO || cfg.torAll || cfg.warpChain) return
+        fun busy() = standbyJob?.isActive == true || healJob?.isActive == true || recoveryJob?.isActive == true ||
+            checkJob?.isActive == true || chainMeasuring || Actions.running.value || Actions.speed.value.running ||
+            SessionHold.active() || GameSession.active()
+        if (!SpeedSweep.due(now,connectedElapsed,lastSweep,cfg.autoOptimize,busy(),true)) return
+        val path = Net.observation(this) ?: return
+        if (sweepPath == path || sweepJob?.isActive == true) return
+        fun permitted() = PhonePower.refresh(this).let { it.allowLight && !it.deferTraffic && !it.voiceCallActive && !it.memory.hot }
+        if (!permitted()) return
+        val sampledCore = core
+        fun idle() = core === sampledCore && !asleep() && !busy() && Net.matches(this,path) &&
+            SpeedSweep.quiet(counters,TProxyService.stats())
+        if (!idle()) return
+        lastSweep = now
+        sweepPath = path
+        sweepJob = scope.launch {
+            try {
+                val result = Actions.compareSpeed(::idle) { commit ->
+                    delay(2000)
+                    lock.withLock {
+                        if (isActive && PhonePower.refresh(this@TunnelService).allowIsolatedContinuation && idle() && commit()) {
+                            sweepJob = null
+                            connect(soft=true,reason=SoftReason.MAINTENANCE)
+                            true
+                        } else false
+                    }
+                }
+                if (Net.matches(this@TunnelService,path) && Tunnel.status.value.since == live.since)
+                    Actions.speedStatus.value = result
+            } catch (e:kotlinx.coroutines.CancellationException) { throw e }
+            catch (e:Exception) {
+                Actions.speedStatus.value = ""
+                Log.w(TAG,"Optional speed comparison stopped",e)
+            }
+        }
+    }
+
     private var scoutJob: Job? = null
     private fun standbyScout() {
         if(usedChain!=null || Store.state.value.settings.torAll || scoutJob?.isActive==true) return
         scoutJob=scope.launch {
             var previous=TProxyService.stats();var windows=0
+            var quietSeconds=0
+            var nextCount=0L
             while(isActive && Tunnel.status.value.state==Tunnel.State.CONNECTED) {
                 // 1.2.214: a quiet screen slows this scout to a 4 s heartbeat instead of 1 s and pauses
                 // the detection (the optimize loop already pauses re-tests while the phone sleeps). The
@@ -1833,17 +1914,24 @@ class TunnelService : VpnService() {
                 try {
                 if(Store.state.value.settings.mode!=Mode.AUTO) break
                 if(healJob?.isActive==true || recoveryJob?.isActive==true) continue
-                if(scoutDoze) { previous=TProxyService.stats();windows=0;continue }
+                if(scoutDoze) { previous=TProxyService.stats();windows=0;quietSeconds=0;continue }
                 val current=TProxyService.stats();val old=previous;previous=current
                 val suspicious=old!=null && current!=null && old.size>=4 && current.size>=4 && current[1]-old[1]>=4096 && current[3]==old[3]
                 windows=if(suspicious) windows+1 else 0
-                when(com.vlesscardvpn.core.ReserveScoutPolicy.next(windows,Actions.warmReserveCount(usedServers))) {
+                quietSeconds=if(SpeedSweep.quiet(old,current)) (quietSeconds+1).coerceAtMost(5) else 0
+                val tick=android.os.SystemClock.elapsedRealtime()
+                if(tick>=nextCount) {
+                    Actions.readyReserves.value=Actions.warmReserveCount(usedServers)
+                    nextCount=tick+5000L
+                }
+                when(com.vlesscardvpn.core.ReserveScoutPolicy.next(windows,Actions.readyReserves.value)) {
                     // Prepare only missing isolated spares, never re-test or replace the healthy primary.
                     com.vlesscardvpn.core.ReserveScoutPolicy.Action.PREPARE -> prepareStandbySoon()
                     com.vlesscardvpn.core.ReserveScoutPolicy.Action.VERIFY -> {windows=0;verifySoon(0,suspectedFailure=true)}
                     com.vlesscardvpn.core.ReserveScoutPolicy.Action.KEEP -> Unit
                 }
-                // This scout never selects a route. Full verification/watchdog owns confirmed-failure recovery.
+                if (windows==0 && quietSeconds>=2) prepareAlternate(tick)
+                if (quietSeconds>=5 && current!=null) compareWhenQuiet(current)
                 } catch(e:kotlinx.coroutines.CancellationException) {throw e}
                   catch(e:Exception) {Log.w(TAG,"standby scout cycle failed; retrying",e);delay(5000)}
             }
@@ -1966,6 +2054,8 @@ class TunnelService : VpnService() {
     }
 
     private fun recoverServerRoute() {
+        sweepJob?.cancel(); sweepJob=null
+        Actions.speedStatus.value=""
         standbyJob?.cancel(); standbyJob=null
         if (recoveryJob?.isActive == true || tun == null || Tunnel.socks == null) return
         recoveryStarted()
@@ -2048,9 +2138,8 @@ class TunnelService : VpnService() {
                     attempted.clear();identity=physical;resetAt=elapsed
                 }
                 val sampledCore=core;val auth=Tunnel.socks
-                // v2: reconnect goes through the same linear path as the first connect — a fresh foreground
-                // ping, best RTT wins, no arbiter queue and no strategy ladder (the slow-reconnect class).
-                // The old bounded rescue stays as the deep fallback after two linear misses. Nothing removed.
+                // Reuse a proven spare or alternate mask before opening a fresh TCP wave.
+                // Keep bounded discovery for the case where no previous proof is usable.
                 var found = try { recoveryCpuLease { Store.busy { Actions.linearRescue(usedServers, attempted=attempted, onStep={healStatus("Восстановление: $it")}) } } }
                     catch(e:kotlinx.coroutines.CancellationException) {throw e}
                     catch(e:Exception) {Log.w(TAG,"Auto recovery failed",e);0}
@@ -2305,6 +2394,12 @@ class TunnelService : VpnService() {
         liveJob?.cancel()
         scoutJob?.cancel(); scoutJob=null
         standbyJob?.cancel(); standbyJob=null; standbyAttemptAt=null
+        sweepJob?.cancel(); sweepJob=null
+        maskAttempt=null
+        Actions.readyMask.value=null
+        Actions.readyReserves.value=0
+        Actions.speedStatus.value=""
+        if (!keepTun) sweepPath=null
         sessionMeterJob?.cancel(); sessionMeterJob=null
         qualityVerifyJob?.cancel(); qualityVerifyJob=null
         checkJob?.cancel(); watchJob?.cancel(); coverJob?.cancel(); serviceJob?.cancel(); if (error != null) netJob?.cancel()

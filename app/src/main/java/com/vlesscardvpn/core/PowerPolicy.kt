@@ -17,7 +17,9 @@ object PowerPolicy {
         val foregroundTcpParallel: Int = 10, val foregroundRealParallel: Int = 10, val allowReserve: Boolean = false,
         /** 1.2.208: the block is a user setting (eco profile, charge-only while unplugged), not a
          * transient state — waiting minutes cannot lift it, so callers may skip bounded retries. */
-        val standingBlock: Boolean = false)
+        val standingBlock: Boolean = false,
+        // A running isolated probe contributes to total phone bytes. TUN counters still gate every sample.
+        val allowIsolatedContinuation: Boolean = allowLight)
     fun evaluate(i: Input, o: Options, prev: Memory = Memory(), pauseUntil: Long = 0): Plan {
         val threshold = o.threshold.coerceIn(5, 50)
         val low = if (i.charging) false else if (i.battery !in 1..100) prev.low
@@ -56,7 +58,8 @@ object PowerPolicy {
         val tcp = if (hot || i.lowMemory || i.gaming || i.voiceCall) 2 else if (eco) 8 else if (pressure) 16 else if (o.profile == "fast") 128 else 64
         // Nominal capacity; ProbeConcurrencyPolicy applies the stored user ceiling (default 5).
         val real = if (i.voiceCall) 1 else if (pressure) 2 else 10
-        val allowLight = !chargingQuiet && !i.predictedPressure && !eco && !hot && !i.lowMemory && !i.gaming && !i.recentLag && !i.saver && !low && !i.voiceCall && i.now >= pauseUntil && !(!i.screen && o.quietScreen && !chargeWork) && !i.dataSaver && !(o.wifiOnly && i.metered) && !(o.chargeOnly && !i.charging) && !(o.protectTraffic && i.activeTraffic)
+        val isolated = !chargingQuiet && !i.predictedPressure && !eco && !hot && !i.lowMemory && !i.gaming && !i.recentLag && !i.saver && !low && !i.voiceCall && i.now >= pauseUntil && !(!i.screen && o.quietScreen && !chargeWork) && !i.dataSaver && !(o.wifiOnly && i.metered) && !(o.chargeOnly && !i.charging)
+        val allowLight = isolated && !(o.protectTraffic && i.activeTraffic)
         // Auto may maintain a tiny reserve in eco/saver, not run heavy speed downloads.
         // Explicit quiet-screen/data/Wi-Fi/charging/hold and safety restrictions still win.
         val reserve = !chargingQuiet && !i.predictedPressure && !hot && !i.lowMemory && !i.gaming && !i.recentLag && !low && !i.voiceCall &&
@@ -68,7 +71,7 @@ object PowerPolicy {
             if (i.voiceCall) 120000 else if (eco) 90000 else if (pressure) 45000 else 20000,
             allowLight, activeProtected, i.screen, i.voiceCall,
             if (hot || i.lowMemory) 2 else if (!i.screen || i.saver || low || eco) 4 else 10, if (i.voiceCall) 1 else if (hot || i.lowMemory) 2 else if (!i.screen || i.saver || low || eco) 4 else 10, reserve,
-            eco || (o.chargeOnly && !i.charging))
+            eco || (o.chargeOnly && !i.charging), isolated)
     }
     fun cap(requested: Int, limit: Int) = requested.coerceIn(1, limit.coerceAtLeast(1))
 }

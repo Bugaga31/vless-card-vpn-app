@@ -1,0 +1,50 @@
+name: Android VPN integration 504
+on:
+  push:
+    branches: [check-route-504]
+permissions:
+  contents: read
+concurrency:
+  group: check-route-504
+  cancel-in-progress: true
+jobs:
+  verify:
+    if: github.repository == 'Bugaga31/vless-card-vpn-app'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools platforms;android-34 build-tools;34.0.0
+          log-accepted-android-sdk-licenses: false
+      - name: Compile the VPN and the test app
+        run: |
+          sdkmanager 'ndk;27.2.12479018'
+          curl -fLsS --retry 3 -o "$RUNNER_TEMP/previous.apk" https://github.com/Bugaga31/vless-card-vpn-app/releases/download/v2.0.2/vless-card-vpn-2.0.2-universal.apk
+          python3 tools/preview-assets.py "$RUNNER_TEMP/previous.apk"
+          chmod +x gradlew
+          ./gradlew --no-daemon --max-workers=3 -x :app:fetchTor -x :app:fetchTorGeo :app:assembleDebug :vpn-test-probe:assembleDebug
+          curl -fsSL --retry 3 -o /tmp/xray.zip https://github.com/XTLS/Xray-core/releases/download/v26.10.31/Xray-linux-64.zip
+          echo "e4bd9119f50ae7c41658b1abd0679ae06f98bd864a2907ff33f2f2cf7081b214  /tmp/xray.zip" | sha256sum -c -
+          mkdir -p /tmp/xray && unzip -qo /tmp/xray.zip -d /tmp/xray
+      - name: Enable the hosted Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Check Android tunnel with a second application
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: python3 tools/e2e/strict-route-504.py

@@ -191,8 +191,8 @@ fun HomeScreen(onConnect: () -> Unit, onDisconnect: () -> Unit, openServers: () 
             if (month.isNotEmpty()) Text(month, fontSize = 14.sp, color = if (over) Warn else MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 AssistChip(onClick = { Actions.fixAll { onConnect() } }, enabled = !working, label = { Text("🛠 Починить") })
-                AssistChip(onClick = { Actions.boostYoutube() }, enabled = !working, label = { Text("▶ Ускорить YouTube") })
-                AssistChip(onClick = { Actions.lighten() }, enabled = !working, label = { Text("🪶 Облегчить маски") })
+                if (mode != Mode.AUTO) AssistChip(onClick = { Actions.boostYoutube() }, enabled = !working, label = { Text("▶ Ускорить YouTube") })
+                if (mode != Mode.AUTO) AssistChip(onClick = { Actions.lighten() }, enabled = !working, label = { Text("🪶 Облегчить маски") })
                 AssistChip(onClick = { com.vlesscardvpn.vpn.TunnelService.pause(ctx) }, label = { Text("⏸ Пауза 5 мин") })
             }
         } else if (pausedUntil > 0) {
@@ -263,7 +263,7 @@ fun HomeScreen(onConnect: () -> Unit, onDisconnect: () -> Unit, openServers: () 
                     if (sum.heavyMask) Text("Маскировка «тяжёлая» (мелкие пакеты) — видео может тормозить. После подключения сам поищу лёгкую", fontSize = 14.sp, color = Warn)
                 }
             }
-        if (status.state == Tunnel.State.CONNECTED && sum.selectedCount > 0) {
+        if (mode != Mode.AUTO && status.state == Tunnel.State.CONNECTED && sum.selectedCount > 0) {
             Spacer(Modifier.height(10.dp))
             OutlinedButton(onClick = { Actions.findMasks(Store.state.value.selected) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                 Text("Подобрать маскировку VLESS-серверов")
