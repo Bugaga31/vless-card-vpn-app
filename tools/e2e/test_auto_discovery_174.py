@@ -14,7 +14,10 @@ class AutoDiscoveryWiring(unittest.TestCase):
         policy=(ROOT/'app/src/main/java/com/vlesscardvpn/core/AutoDiscoveryPolicy.kt').read_text()
         budget=int(re.search(r'FIRST_CONNECT_MS = ([0-9_]+)L',policy).group(1).replace('_',''))
         self.assertGreaterEqual(budget,6500);self.assertLessEqual(budget,15000)
-        self.assertIn('cached = { sourceWindow() }',p)
+        # Cached and newly fetched candidates now share one ranking pass.
+        self.assertIn('cached = { Store.state.value.servers }',p)
+        self.assertIn('usable = { it.id !in attempted && AutoEligibility.vlessServer(it) }',p)
+        self.assertNotIn('cached = { sourceWindow() }',p)
         self.assertIn('val ranked = sourceWindow(batch)',p)
         self.assertIn('quickTest(cohort, firstReady, attempted, firstWaveOnly = true',p)
         self.assertIn('val cohort = if (continuous) ranked.take(AutomaticCoachPolicy.nativeCohortSize',p)
