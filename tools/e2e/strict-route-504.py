@@ -88,7 +88,6 @@ def run(root):
         assert proc.poll() is None, 'fixture failed to start'
         adb('shell','appops','set',APP,'ACTIVATE_VPN','allow')
         adb('shell','run-as',APP,'mkdir','-p','files','shared_prefs')
-        adb('shell','-T','run-as',APP,'sh','-c',"'cat > shared_prefs/report.xml'", data=b'<map><boolean name="on" value="false" /></map>')
         adb('shell','-T','run-as',APP,'sh','-c',"'cat > files/state.json'",data=json.dumps(state).encode())
         assert 'fixture' in adb('shell','run-as',APP,'cat','files/state.json')
         adb('logcat','-c')
@@ -112,7 +111,8 @@ def run(root):
             time.sleep(.5)
         else: raise RuntimeError('Live HTTPS and DNS did not pass')
         print('PASS one tap to live HTTPS and DNS, observed ms',round(1000*(time.monotonic()-start)))
-        for _ in range(75):
+        # Allow the real 60 s retry on a noisy link. Two consistent samples remain mandatory.
+        for _ in range(240):
             if 'alternate mask verified' in events(): break
             time.sleep(.5)
         log=events()
@@ -175,6 +175,13 @@ def run(root):
             time.sleep(.1)
         else: raise RuntimeError('Warm route was not healthy')
         print('PASS warm tap to live HTTPS and DNS, observed ms',round(1000*(time.monotonic()-start)))
+        # No pre-seeded cloud preference. Verify a fresh install after two real connections.
+        prefs=adb('shell','run-as',APP,'ls','shared_prefs').split()
+        if 'report.xml' in prefs:
+            report_prefs=ET.fromstring(adb('shell','run-as',APP,'cat','shared_prefs/report.xml'))
+            assert all(e.get('name') not in ('id','bugQueue','pulled','sent') for e in report_prefs)
+            assert all(e.get('value')=='false' for e in report_prefs if e.get('name')=='on')
+        print('PASS no persisted reporting ID, crash queue or public cloud sync stamp by default')
     finally:
         for line in events().splitlines():
             if any(k in line for k in ('fixture state mode=', 'standby wave=', 'standby prepared count=', 'auto handoff selected=', 'check ok=', 'auto warm', 'alternate mask ', 'scout check=', 'vpn series replies=')):

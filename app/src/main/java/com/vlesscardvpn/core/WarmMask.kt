@@ -26,6 +26,15 @@ class WarmMask(val server: Server, val original: String, val alternate: String, 
         }
     }
 
+    class Race(ids:List<String>,profile:AutoCheckProfile,limit:Int) {
+        private val lanes=ids.distinct().associateWith { Confirmation(profile,limit) }
+        fun observe(round:Map<String,Probe>):Pair<String,Probe>? =
+            lanes.mapNotNull { (id,lane) ->
+                val probe=round[id]
+                if(lane.observe(probe) && probe!=null) id to probe else null
+            }.minByOrNull { it.second.realMs }
+    }
+
     companion object {
         fun confirm(a:Probe,b:Probe,profile:AutoCheckProfile,limit:Int):Boolean =
             listOf(a,b).all { it.autoChecksKey==AutoChecks.key(profile,limit) && profile.accepts(it,limit) } &&

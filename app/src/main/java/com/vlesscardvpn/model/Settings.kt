@@ -27,7 +27,7 @@ data class Settings(
     /** Suppress direct routes without erasing saved exceptions and resolver preferences. */
     val tunnelOnly: Boolean = false,
     val ruDirect: Boolean = false,
-    val ruWhitelist: Boolean = true,
+    val ruWhitelist: Boolean = false,
     val ruAllDirect: Boolean = false,
     val blockAds: Boolean = true,
     /** Tracker/telemetry block + DoT port 853: apps can't bypass the app's DNS to phone home unseen. */

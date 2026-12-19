@@ -2415,38 +2415,25 @@ object Actions {
             .map { server to it }
         if(com.vlesscardvpn.BuildConfig.DEBUG) android.util.Log.i("E2E","alternate mask options=${variants.size}")
         if(variants.isEmpty()) return
-        val winner=java.util.concurrent.atomic.AtomicReference<Pair<String,Probe>?>(null)
-        Tester.real(variants,cfg.testUrl,null,emptyMap(),youtube=profile.youtube,telegram=profile.telegram,
-            requireTelegram=profile.telegram,autoChecks=profile,parallel=2,batch=2,big=false,attempts=1,stopAfter=1,budgetMs=6500L) { i,p ->
-            if(p!=Tester.SKIPPED && p.autoChecksKey==AutoChecks.key(profile,limit) && profile.accepts(p,limit))
-                winner.compareAndSet(null,variants[i].second.id to p)
-        }
-        kotlinx.coroutines.currentCoroutineContext().ensureActive()
-        val (id,first)=winner.get() ?: return
-        if (!valid()) return
-        // A single slow handshake must not discard an otherwise consistent variant for a minute.
-        // Keep the jitter gate and insist on two consecutive independent results from the same route.
-        val next=variants.single { it.second.id==id }
-        val confirm=WarmMask.Confirmation(profile,limit)
-        confirm.observe(first)
-        var accepted:Probe?=null
-        for(attempt in 1..4) {
+        // A fast first response can be a fluke. Race both compatible variants under the
+        // existing device limits and 15 s deadline. Never combine observations across IDs.
+        val race=WarmMask.Race(variants.map { it.second.id },profile,limit)
+        var accepted:Pair<String,Probe>?=null
+        for(attempt in 1..5) {
             if(attempt>1) kotlinx.coroutines.delay(450L)
             if(!valid()) return
-            var measured:Probe?=null
-            Tester.real(listOf(next),cfg.testUrl,null,emptyMap(),youtube=profile.youtube,telegram=profile.telegram,
-                requireTelegram=profile.telegram,autoChecks=profile,parallel=1,batch=1,big=false,attempts=1,stopAfter=1,budgetMs=6500L) { _,p ->
-                if(p!=Tester.SKIPPED) measured=p
+            val samples=java.util.concurrent.ConcurrentHashMap<String,Probe>()
+            Tester.real(variants,cfg.testUrl,null,emptyMap(),youtube=profile.youtube,telegram=profile.telegram,
+                requireTelegram=profile.telegram,autoChecks=profile,parallel=2,batch=2,big=false,attempts=1,budgetMs=6500L) { i,p ->
+                if(p!=Tester.SKIPPED) samples[variants[i].second.id]=p
             }
             kotlinx.coroutines.currentCoroutineContext().ensureActive()
             if(!valid()) return
-            if(com.vlesscardvpn.BuildConfig.DEBUG) android.util.Log.i("E2E","alternate mask pass=$attempt ms=${measured?.realMs}")
-            if(confirm.observe(measured)) {
-                accepted=measured
-                break
-            }
+            if(com.vlesscardvpn.BuildConfig.DEBUG) android.util.Log.i("E2E","alternate mask pass=$attempt ms=${variants.map { samples[it.second.id]?.realMs }}")
+            accepted=race.observe(samples)
+            if(accepted!=null) break
         }
-        val proof=accepted ?: return
+        val (id,proof)=accepted ?: return
         readyMask.value=WarmMask(server,active.mask,id,proof,path,cfg,System.currentTimeMillis(),android.os.SystemClock.elapsedRealtime())
         Store.recordMasks(path.profile,listOf(id to true))
         if (com.vlesscardvpn.BuildConfig.DEBUG) android.util.Log.i("E2E","alternate mask verified")
@@ -2693,7 +2680,7 @@ object Actions {
             // every few Telegram connections («иногда не работает»), so such servers stay out while others exist
             // (only in «Авто»: in «Серверы» the user's own choice stays as it is)
             val all = if (st.settings.mode == com.vlesscardvpn.model.Mode.AUTO) AutoEligibility.servicePool(works.filter(AutoEligibility::allowed).filter { !RouteStabilityMemory.session.cooling(Net.key(app),it.id,st.state(it).maskFor(Net.key(app)),System.currentTimeMillis()) },{st.state(it)},Net.key(app),System.currentTimeMillis()) else works
-            val me = runCatching { Report.loadFrom(app); Report.phoneId(app) }.getOrDefault("")
+            val me = runCatching { Report.loadFrom(app); Report.sessionSalt }.getOrDefault("")
             val gaming = GameSession.active()
             val netKey = Net.key(app)
             val spread = { sv: Server -> if (gaming) ServerChoice.latencyScore(st.state(sv).evidenceFor(netKey), st.state(sv).realMs).toInt()

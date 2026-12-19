@@ -9,6 +9,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SingleTap504Test {
+    @Test fun hintsAreOptIn() = assertFalse(Report.DEFAULT_ENABLED)
+    @Test fun newInstallHasNoDirectRuRoutes() = assertFalse(RoutePrivacy.from(Settings()).directRu)
+    @Test fun missingFieldsDoNotEnableExceptions() {
+        val saved = Settings.fromJson(org.json.JSONObject())
+        assertFalse(RoutePrivacy.from(saved).directRu)
+        assertFalse(saved.ruDns)
+    }
+    @Test fun explicitExemptionsRemainUnderUserControl() {
+        val saved = Settings.fromJson(Settings(ruWhitelist=true).toJson())
+        assertTrue(RoutePrivacy.from(saved).shortList)
+        assertFalse(RoutePrivacy.from(saved.copy(tunnelOnly=true)).directRu)
+    }
+
     private val a=Server("one","vless","one.test",443,"a",security="tls")
     private val b=a.copy(name="two",address="two.test")
     private val route=SpeedSweep.Variant(a,"")
@@ -251,5 +264,22 @@ class SingleTap504Test {
         assertFalse(check(0))
         assertFalse(check(103))
         assertTrue(check(114))
+    }
+
+    @Test fun unstableFirstResponderDoesNotStarveOtherMask() {
+        val race=WarmMask.Race(listOf("a","b"),basic,3000)
+        fun p(ms:Int)=proof(0).copy(realMs=ms,bigOk=null)
+        assertNull(race.observe(mapOf("a" to p(89),"b" to p(198))))
+        assertEquals("b",race.observe(mapOf("a" to p(567),"b" to p(205)))?.first)
+    }
+    @Test fun noMixingDifferentIdsOrMissingRounds() {
+        val race=WarmMask.Race(listOf("a","b"),basic,3000)
+        val p=proof(0).copy(bigOk=null)
+        assertNull(race.observe(mapOf("a" to p)))
+        assertNull(race.observe(mapOf("b" to p)))
+        assertNull(race.observe(mapOf("a" to p)))
+        assertNull(race.observe(emptyMap()))
+        assertNull(race.observe(mapOf("a" to p,"b" to p)))
+        assertEquals("b",race.observe(mapOf("a" to p.copy(realMs=105),"b" to p))?.first)
     }
 }

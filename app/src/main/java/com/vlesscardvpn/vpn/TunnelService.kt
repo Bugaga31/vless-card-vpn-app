@@ -551,10 +551,6 @@ class TunnelService : VpnService() {
                     connect(); return
                 }
             }
-            // Automatic bug report, but only a real failure: an offline hold or an offline abort
-            // is the network's fault, not the app's, and would only add noise to the cloud.
-            if (Net.underlying(this) != null) com.vlesscardvpn.core.Report.bug(this, "connect",
-                listOf("phase=$connectPhase", com.vlesscardvpn.core.Errors.human(e)))
             teardown(if (e is IllegalStateException) e.message ?: com.vlesscardvpn.core.Errors.human(e) else com.vlesscardvpn.core.Errors.human(e))
             stopSelf()
         }
@@ -2023,13 +2019,6 @@ class TunnelService : VpnService() {
         lastHard = now
         recoveryStarted()
         Log.i("E2E", "watchdog: hard restart — $why")
-        // Telemetry for "the app disconnects on its own": every forced self-reconnect reports its cause
-        // (BugReporter rate-limits and dedupes, so the cloud gets one issue per distinct reason).
-        runCatching {
-            val upMs = android.os.SystemClock.elapsedRealtime() - connectedElapsed
-            com.vlesscardvpn.core.Report.bug(this@TunnelService, "self-reconnect",
-                listOf("reason=$why", "force=$force", "connected_s=${if (upMs > 0) upMs / 1000 else 0}"))
-        }
         val cur = Tunnel.status.value
         if (cur.state == Tunnel.State.CONNECTED) Tunnel.status.value = cur.copy(check = "Сам переподключаюсь: $why", checkOk = null)
         com.vlesscardvpn.core.AppWatch.note("Связь: $why — переподключился сам, нажимать кнопку не нужно")

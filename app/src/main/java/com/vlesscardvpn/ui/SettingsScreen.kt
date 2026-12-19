@@ -79,21 +79,13 @@ fun SettingsScreen(openAssistant: () -> Unit = {}) {
         Group("Общее облако") {
             val rctx = androidx.compose.ui.platform.LocalContext.current
             var ron by remember { mutableStateOf(com.vlesscardvpn.core.Report.enabled(rctx)) }
-            Toggle("Публичные подсказки Xray", "Проверенные облаком конфигурации, свежие замеры скорости и ограниченные рецепты обхода. Облачные кандидаты ранжируются во всём каталоге и получают места в ограниченных волнах проверки, но доступность и скорость подтверждает телефон. Это не личный GitHub-backup и не гарантия скорости у вашего оператора.", ron) {
+            Toggle("Публичные подсказки Xray", "Загружать рейтинги и настройки с GitHub. Сервер загрузки видит IP подключения. В строгом режиме запросы идут через подключённый VPN.", ron) {
                 ron = it; com.vlesscardvpn.core.Report.setEnabled(rctx, it)
             }
-            var bon by remember { mutableStateOf(com.vlesscardvpn.core.Report.bugsEnabled(rctx)) }
-            Toggle("Отчёты о сбоях", "Крахи приложения и неудачные подключения уходят в общее облако анонимно: без сайтов, адресов и длинных чисел. Так ошибки видно раньше и чинятся они быстрее. Не чаще раза в 20 минут и не больше четырёх в день.", bon) {
-                bon = it; com.vlesscardvpn.core.Report.setBugsEnabled(rctx, it)
-            }
-            val bugStatus = com.vlesscardvpn.core.Report.bugStatus(rctx)
-            if (bugStatus.isNotBlank()) Text(bugStatus, fontSize = 12.sp)
             val publicStatus by com.vlesscardvpn.core.CloudSpeed.status.collectAsState()
             Text(publicStatus, fontSize = 12.sp)
             OutlinedButton(onClick = { com.vlesscardvpn.core.Actions.refreshPublicCloud() }, enabled = ron) { Text("Обновить публичные подсказки") }
-            OutlinedButton(onClick = { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/Bugaga31/vless-card-vpn-app/blob/servers/devices.md"))) } }) { Text("Сводка устройств в облаке") }
-            if (!com.vlesscardvpn.core.Report.available()) Text("В этой сборке отправка отчётов отключена — только приём общего облака.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            com.vlesscardvpn.core.Report.lastText(rctx).takeIf { it.isNotEmpty() }?.let { Text(it, fontSize = 12.sp) }
+            Hint("Приложение не отправляет в общее облако отчёты о сбоях, журналы и результаты проверок.")
         }
         Group("Облако (ваш GitHub)") {
             val cctx = androidx.compose.ui.platform.LocalContext.current
