@@ -2424,17 +2424,29 @@ object Actions {
         kotlinx.coroutines.currentCoroutineContext().ensureActive()
         val (id,first)=winner.get() ?: return
         if (!valid()) return
-        // Confirm the exact same mask on a fresh isolated core before exposing it as a spare.
+        // A single slow handshake must not discard an otherwise consistent variant for a minute.
+        // Keep the jitter gate and insist on two consecutive independent results from the same route.
         val next=variants.single { it.second.id==id }
-        var repeat:Probe?=null
-        Tester.real(listOf(next),cfg.testUrl,null,emptyMap(),youtube=profile.youtube,telegram=profile.telegram,
-            requireTelegram=profile.telegram,autoChecks=profile,parallel=1,batch=1,big=false,attempts=1,stopAfter=1,budgetMs=6500L) { _,p ->
-            if (p!=Tester.SKIPPED) repeat=p
+        val confirm=WarmMask.Confirmation(profile,limit)
+        confirm.observe(first)
+        var accepted:Probe?=null
+        for(attempt in 1..4) {
+            if(attempt>1) kotlinx.coroutines.delay(450L)
+            if(!valid()) return
+            var measured:Probe?=null
+            Tester.real(listOf(next),cfg.testUrl,null,emptyMap(),youtube=profile.youtube,telegram=profile.telegram,
+                requireTelegram=profile.telegram,autoChecks=profile,parallel=1,batch=1,big=false,attempts=1,stopAfter=1,budgetMs=6500L) { _,p ->
+                if(p!=Tester.SKIPPED) measured=p
+            }
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            if(!valid()) return
+            if(com.vlesscardvpn.BuildConfig.DEBUG) android.util.Log.i("E2E","alternate mask pass=$attempt ms=${measured?.realMs}")
+            if(confirm.observe(measured)) {
+                accepted=measured
+                break
+            }
         }
-        kotlinx.coroutines.currentCoroutineContext().ensureActive()
-        val proof=repeat ?: return
-        if(com.vlesscardvpn.BuildConfig.DEBUG) android.util.Log.i("E2E","alternate mask timings=${first.realMs}/${proof.realMs}")
-        if (!valid() || !WarmMask.confirm(first,proof,profile,limit)) return
+        val proof=accepted ?: return
         readyMask.value=WarmMask(server,active.mask,id,proof,path,cfg,System.currentTimeMillis(),android.os.SystemClock.elapsedRealtime())
         Store.recordMasks(path.profile,listOf(id to true))
         if (com.vlesscardvpn.BuildConfig.DEBUG) android.util.Log.i("E2E","alternate mask verified")

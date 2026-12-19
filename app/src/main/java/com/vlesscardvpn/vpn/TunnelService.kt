@@ -677,7 +677,7 @@ class TunnelService : VpnService() {
                 if(!live()) return@launch
                 series=series.append(response.works && dns,response.realMs,android.os.SystemClock.elapsedRealtime())
                 VpnSeries.live.value=series
-                if (BuildConfig.DEBUG) Log.i("E2E","vpn series replies=${series.result.answered} stable=${series.result.stable}")
+                if (BuildConfig.DEBUG) Log.i("E2E","vpn series replies=${series.result.answered} stable=${series.result.stable} ms=${response.realMs} dns=$dns spread=${series.result.spreadMs}")
                 if (series.result.stable==true) return@launch
             }
             // Jitter alone is never permission to tear down a working call. The watchdog confirms loss.

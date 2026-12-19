@@ -16,6 +16,16 @@ class WarmMask(val server: Server, val original: String, val alternate: String, 
             tick >= elapsed && tick-elapsed <= WarmReserveMemory.TTL_MS &&
             profile.accepts(sample,ms) && AutoChecks.fresh(sample.autoChecksKey,profile,ms,stamp,now)
     }
+    /** Rolling consecutive results for one exact variant. A miss clears the previous observation. */
+    class Confirmation(private val profile:AutoCheckProfile,private val limit:Int) {
+        private var previous:Probe?=null
+        fun observe(p:Probe?):Boolean {
+            val prior=previous
+            previous=p?.takeIf { it.autoChecksKey==AutoChecks.key(profile,limit) && profile.accepts(it,limit) }
+            return prior!=null && p!=null && confirm(prior,p,profile,limit)
+        }
+    }
+
     companion object {
         fun confirm(a:Probe,b:Probe,profile:AutoCheckProfile,limit:Int):Boolean =
             listOf(a,b).all { it.autoChecksKey==AutoChecks.key(profile,limit) && profile.accepts(it,limit) } &&

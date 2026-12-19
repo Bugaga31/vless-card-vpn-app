@@ -239,4 +239,17 @@ class SingleTap504Test {
         assertFalse(WarmMask.confirm(p,p.copy(realMs=0),basic,3000))
         assertFalse(WarmMask.confirm(p,p.copy(autoChecksKey=""),basic,3000))
     }
+    @Test fun outlierTriggersConfirmationAndNeverLowersThreshold() {
+        val rolling=WarmMask.Confirmation(basic,3000)
+        fun check(ms:Int)=rolling.observe(proof(0).copy(realMs=ms,bigOk=null))
+        assertFalse(check(89))
+        assertFalse(check(296))
+        assertFalse(check(93))
+        assertTrue(check(103))
+        assertFalse(rolling.observe(null))
+        assertFalse(check(102))
+        assertFalse(check(0))
+        assertFalse(check(103))
+        assertTrue(check(114))
+    }
 }
