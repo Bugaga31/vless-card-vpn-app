@@ -38,6 +38,11 @@ class MuxProbeParityTest {
         val s = listOf(File(p), File("app/$p")).first { it.isFile }.readText()
         assertTrue(s.contains("Store.state.value.settings.mux"))
         assertEquals(0, Regex("testConfig\\([^\\n]*dpiPorts\\)").findAll(s).count())
-        assertEquals(3, Regex("testConfig\\([^\\n]*probeMux\\(\\)\\)").findAll(s).count())
+        // A rejected batch now returns through the same configuration builder after splitting.
+        val configs=s.lineSequence().filter { "XrayConfigBuilder.testConfig(" in it }.toList()
+        assertTrue(configs.any { "testConfig(chunk," in it })
+        assertTrue(configs.any { "testConfig(listOf(variant)" in it })
+        assertTrue(configs.all { "probeMux())" in it })
+        assertTrue(s.contains("FirstRouteWindow.split(idx)"))
     }
 }
