@@ -6,7 +6,7 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 class RuGeoR204Test {
- private val on=Settings(ruAllDirect=true)
+ private val on=Settings(ruAllDirect=true,ruWhitelist=true)
  private val server=Server("fixture","vless","192.0.2.1",443,"00000000-0000-4000-8000-000000000001")
  private fun config(s:Settings=on)=JSONObject(XrayConfigBuilder.vpnConfig(listOf(server to null),s,null))
  private fun rules(s:Settings=on)=config(s).getJSONObject("routing").getJSONArray("rules").let {a->(0 until a.length()).map{a.getJSONObject(it)}}
@@ -24,7 +24,7 @@ class RuGeoR204Test {
  @Test fun exactSharedCdnHostIsNotWildcard(){val d=RuGeoPolicy.domains(on);assertTrue("full:kp-config-smart-tv.akamaized.net" in d);assertFalse("domain:akamaized.net" in d)}
  @Test fun offHasNoIpRules(){assertTrue(RuGeoPolicy.ips(Settings()).isEmpty());assertEquals(-1,ipIndex(rules(Settings())))}
  @Test fun torAllSuspendsRussianDirectRules(){val s=on.copy(torAll=true);assertTrue(RuGeoPolicy.ips(s).isEmpty());assertEquals(-1,ipIndex(rules(s)));assertTrue(RuWhitelistPolicy.rules(s).isEmpty())}
- @Test fun whitelistAndBroadModeIndependent(){assertTrue(RuGeoPolicy.domains(on.copy(ruWhitelist=false)).isNotEmpty());assertFalse(RuWhitelistPolicy.rules(Settings()).isEmpty())}
+ @Test fun whitelistAndBroadModeIndependent(){assertTrue(RuGeoPolicy.domains(on.copy(ruWhitelist=false)).isNotEmpty());assertFalse(RuWhitelistPolicy.rules(Settings(ruWhitelist=true)).isEmpty());assertTrue(RuWhitelistPolicy.rules(Settings()).isEmpty())}
  @Test fun forceVpnTldRemovedFromDirectDns(){val d=RuGeoPolicy.domains(on.copy(alwaysVpn=listOf("private.example.ru")));assertFalse("domain:ru" in d);assertTrue("domain:su" in d)}
  @Test fun forceVpnExactRemoved(){val d=RuGeoPolicy.domains(on.copy(alwaysVpn=listOf("kp-config-smart-tv.akamaized.net")));assertFalse("full:kp-config-smart-tv.akamaized.net" in d)}
  @Test fun forceVpnNormalizedForDns(){val d=RuGeoPolicy.domains(on.copy(alwaysVpn=listOf("Private.Example.Ru.")));assertFalse("domain:ru" in d)}
