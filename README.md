@@ -1,6 +1,6 @@
 # VLESS Card VPN для Android
 
-[Стабильная версия](https://github.com/Bugaga31/vless-card-vpn-app/releases/latest) · [2.0.3 Preview](https://github.com/Bugaga31/vless-card-vpn-app/releases/tag/v2.0.3-preview) · [Сообщить об ошибке](https://github.com/Bugaga31/vless-card-vpn-app/issues)
+[Стабильная версия](https://github.com/Bugaga31/vless-card-vpn-app/releases/latest) · [2.0.4 Preview](https://github.com/Bugaga31/vless-card-vpn-app/releases/tag/v2.0.4-preview) · [Сообщить об ошибке](https://github.com/Bugaga31/vless-card-vpn-app/issues)
 
 Клиент Xray для Android 7 и новее. Добавьте конфигурацию или подписку, выберите сервер либо включите автоматический поиск. Приложение может проверить доступность нужных сайтов и предложить другой маршрут при сбое.
 
@@ -9,13 +9,23 @@
 | Версия | Как устанавливается | Где посмотреть код |
 | --- | --- | --- |
 | 2.0.2 | Основное приложение | [Тег v2.0.2](https://github.com/Bugaga31/vless-card-vpn-app/tree/v2.0.2) |
-| 2.0.3 Preview | Второе приложение с отдельными данными и тестовой подписью | [Ветка preview-503](https://github.com/Bugaga31/vless-card-vpn-app/tree/preview-503) |
+| 2.0.4 Preview | Отдельное приложение со своими данными и тестовой подписью | [Ветка preview-504](https://github.com/Bugaga31/vless-card-vpn-app/tree/preview-504) |
 
 **Оставьте основную версию на телефоне.** Preview не заменяет её, не забирает настройки и не обновляется через стабильный канал. Сохраните резервную копию перед удалением любого приложения.
 
 Для современных 64-битных телефонов выберите файл с окончанием `arm64-v8a.apk`. Для 32-битных ARM предназначен `armeabi-v7a.apk`. Если архитектура неизвестна, подойдёт `universal.apk`.
 
-[Главный экран](https://github.com/Bugaga31/vless-card-vpn-app/releases/download/v2.0.3-preview/home.png) · [Настройки маршрута](https://github.com/Bugaga31/vless-card-vpn-app/releases/download/v2.0.3-preview/settings.png) · [Контрольные суммы](https://github.com/Bugaga31/vless-card-vpn-app/releases/download/v2.0.3-preview/SHA256SUMS.txt)
+[Главный экран](https://github.com/Bugaga31/vless-card-vpn-app/releases/download/v2.0.4-preview/home.png) · [Подключение на тестовом стенде](https://github.com/Bugaga31/vless-card-vpn-app/releases/download/v2.0.4-preview/connected.png) · [Настройки маршрута](https://github.com/Bugaga31/vless-card-vpn-app/releases/download/v2.0.4-preview/settings.png) · [Контрольные суммы](https://github.com/Bugaga31/vless-card-vpn-app/releases/download/v2.0.4-preview/SHA256SUMS.txt)
+
+Снимки главного экрана и настроек сделаны в подписанном Preview. На снимке активного подключения видны тестовый сервер и номер отладочной сборки 1.0.6 из того же коммита. У опубликованных APK версия 2.0.4-preview.
+
+## Одна кнопка в режиме «Авто»
+
+Нажмите **«Подключить»**. При наличии свежего проверенного маршрута приложение сразу запускает VPN. При первом подключении оно ждёт успешной проверки HTTPS и выбранных сервисов. Затем в фоне готовит до трёх запасных серверов и проверяет отдельную маскировку для текущего узла. Запасная маскировка проходит две пробы. Для отметки «Связь стабильна» приложение обязательно проверяет HTTPS и DNS в трёх последовательных пробах и оценивает разброс задержки. Состояние видно на главной. Для трёх резервов нужно как минимум четыре рабочих маршрута.
+
+После первых 30 секунд на свободном канале приложение может сравнить скорость при включённой оптимизации. Для смены маршрута нужен повторяемый прирост минимум на 20% и 0,5 Мбит/с. Замеры расходуют трафик. При достижении 90% личного лимита приложение откладывает автоматический замер. Счётчик учитывает и служебные запросы. [Подробности и ограничения версии](https://github.com/Bugaga31/vless-card-vpn-app/releases/tag/v2.0.4-preview).
+
+При новой установке прямые исключения для RU-сервисов и публичные облачные подсказки выключены. Приложение не отправляет отчёты о сбоях и статистику в общее облако. Для подбора маршрута оно всё равно связывается с источниками подписок, серверами и тестовыми сайтами. Оператор сети видит адрес первого узла, время и объём передачи. Сайты могут узнать вас по входу в аккаунт или cookie.
 
 ## Первый запуск Preview
 
@@ -42,12 +52,12 @@ Android-клиент на **Xray-core + hev-socks5-tunnel**, с ByeDPI/zapret д
 Нужны JDK 17, Android SDK 34/build-tools 34.0.0 и NDK **27.2.12479018**. Xray AAR загружается по закреплённой версии и проверяется SHA-256. Native зависимости собираются из исходников.
 
 ```bash
-git switch --detach v2.0.3-preview
+git switch --detach v2.0.4-preview
 chmod +x gradlew
 ./gradlew --no-daemon --max-workers=3 -PstandalonePreview=true -PsplitAbi=true :app:testDebugUnitTest :app:assembleRelease
 ```
 
-Сборка создаёт неподписанные APK. Скрипт `tools/sign-preview-503.sh` проверяет имя пакета и подписывает только отдельную тестовую версию одноразовым ключом. Для совместимого обновления 2.0.2 нужен исходный закрытый ключ. Не добавляйте хранилища ключей или пароли в Git.
+Сборка создаёт неподписанные APK. Скрипт `tools/sign-preview-504.sh` проверяет имя пакета и подписывает только отдельную тестовую версию одноразовым ключом. Для совместимого обновления 2.0.2 нужен исходный закрытый ключ. Не добавляйте хранилища ключей или пароли в Git.
 
 ## Данные и безопасность
 - Production state и пользовательский GitHub-токен защищены AES-256-GCM/Android Keystore; отдельная телефонная модель хранится зашифрованной, без сырой истории показаний.
