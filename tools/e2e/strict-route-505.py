@@ -40,6 +40,8 @@ def visible(label, tap=False):
                 return start
             return
         time.sleep(1)
+    if 'root' in locals():
+        print('Foreground packages:', sorted({n.get('package','') for n in root.iter('node')})[:4])
     raise RuntimeError('Missing control '+label)
 
 
@@ -91,6 +93,8 @@ def run(root):
         def boot(items):
             adb('shell','am','force-stop',APP)
             assert 'Success' in adb('shell','pm','clear',APP)
+            # pm clear revokes the grant from install -g on Android 14.
+            adb('shell','pm','grant',APP,'android.permission.POST_NOTIFICATIONS')
             adb('shell','appops','set',APP,'ACTIVATE_VPN','allow')
             adb('shell','run-as',APP,'mkdir','-p','files','shared_prefs')
             initial=dict(state,servers=items)

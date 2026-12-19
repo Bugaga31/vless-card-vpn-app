@@ -19,13 +19,18 @@ object AutoSubscriptionFetch {
         .readTimeout(2000, TimeUnit.MILLISECONDS).callTimeout(AutoDiscoveryPolicy.SOURCE_MS, TimeUnit.MILLISECONDS)
         .retryOnConnectionFailure(false).build() }
 
+    private val feed by lazy {
+        http.newBuilder().callTimeout(SubscriptionHead.BUDGET_MS,TimeUnit.MILLISECONDS)
+            .connectTimeout(3000,TimeUnit.MILLISECONDS).readTimeout(5000,TimeUnit.MILLISECONDS).build()
+    }
+
     suspend fun <T> firstUseful(urls: List<String>, fetch: suspend (String) -> T?): T? = coroutineScope {
         val candidates = urls.distinct().take(2)
         if (candidates.isEmpty()) return@coroutineScope null
         val responses = Channel<T?>(candidates.size)
         val jobs = candidates.map { url -> launch {
             val value = try { fetch(url) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
-            responses.send(value)
+            responses.trySend(value)
         } }
         try {
             repeat(candidates.size) { responses.receive()?.let { return@coroutineScope it } }
@@ -33,10 +38,17 @@ object AutoSubscriptionFetch {
         } finally { jobs.forEach { it.cancel() }; responses.close() }
     }
 
-    suspend fun text(url: String): String? = suspendCancellableCoroutine { continuation ->
+    suspend fun text(url:String):String? = request(url,false)
+    suspend fun routes(source:String,url:String):String? =
+        request(url,SubscriptionHead.supports(source) && url in com.vlesscardvpn.model.Subs.mirrors(source))
+
+    private suspend fun request(url: String, prefix:Boolean): String? = suspendCancellableCoroutine { continuation ->
         val call = runCatching {
-            val client = if (RoutePrivacy.required()) RoutePrivacy.throughTunnel(http) else http
-            client.newCall(Request.Builder().url(url).header("User-Agent", "VLESS-Card-Auto").build())
+            val base = if(prefix) feed else http
+            val client = if (RoutePrivacy.required()) RoutePrivacy.throughTunnel(base) else base
+            val request=Request.Builder().url(url).header("User-Agent","VLESS-Card-Auto")
+            if(prefix) request.header("Range",SubscriptionHead.RANGE).header("Accept-Encoding","identity")
+            client.newCall(request.build())
         }.getOrNull()
         if (call == null) { continuation.resume(null); return@suspendCancellableCoroutine }
         continuation.invokeOnCancellation { call.cancel() }
@@ -45,7 +57,12 @@ object AutoSubscriptionFetch {
             override fun onResponse(call: Call, response: Response) {
                 val text = runCatching { response.use { r ->
                     val body = r.body
-                    if (!r.isSuccessful || body == null || body.contentLength() > AutoDiscoveryPolicy.MAX_BYTES) null
+                    if (!r.isSuccessful || body == null) null
+                    else if (prefix) {
+                        if(SubscriptionHead.accepted(r.code,r.header("Content-Range")))
+                            SubscriptionHead.read(body.byteStream()) else null
+                    }
+                    else if (body.contentLength() > AutoDiscoveryPolicy.MAX_BYTES) null
                     else String(BoundedInput.read(body.byteStream(), AutoDiscoveryPolicy.MAX_BYTES), Charsets.UTF_8)
                 } }.getOrNull()
                 if (continuation.isActive) continuation.resume(text)

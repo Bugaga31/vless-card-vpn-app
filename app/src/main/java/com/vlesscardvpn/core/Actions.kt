@@ -909,8 +909,17 @@ object Actions {
                         youtube=profile.youtube,telegram=profile.telegram,stopAfter=1,budgetMs=ConnectPolicy.QUICK_BUDGET_MS)
                 }
             }
-            if (Store.state.value.servers.isEmpty()) doRefresh(firstReady = { list -> prime(list) })
-            else prime(Store.state.value.servers)
+            if (Store.state.value.servers.isEmpty()) coroutineScope {
+                // Starting the full 14-source refresh here used to compete with the button
+                // for network and CPU. One small read can start preflight immediately.
+                val ready=kotlinx.coroutines.channels.Channel<List<Server>>(1)
+                val fetch=launch(Bg.io) {
+                    try { refreshAutoSources(prefetch=true) { ready.trySend(it) } }
+                    finally { ready.close() }
+                }
+                try { ready.receiveCatching().getOrNull()?.let { prime(it) } }
+                finally { fetch.cancel() }
+            } else prime(Store.state.value.servers)
             "Короткая подготовка завершена. Полный каталог и скорость проверяются после подключения"
         }
     }
@@ -1861,7 +1870,7 @@ object Actions {
     private val autoSourceAttempts = java.util.concurrent.ConcurrentHashMap<String, AutoSourceAttempt>()
 
     /** Rescue is independent of the scheduled 12h full refresh; manual opt-out still applies. */
-    private suspend fun refreshAutoSources(round: Int = 0, onBatch: (List<Server>) -> Unit) = coroutineScope {
+    private suspend fun refreshAutoSources(round: Int = 0, prefetch:Boolean=false, onBatch: (List<Server>) -> Unit) = coroutineScope {
         val settings = Store.state.value.settings
         val network = Net.underlying(app)?.toString()
         val net = Net.key(app)
@@ -1873,11 +1882,13 @@ object Actions {
             val attempt=autoSourceAttempts[net+"|"+url]
             AutoDiscoveryPolicy.refreshDue(true,now,attempt?.at,attempt?.failed==true)
         }
-        val sources=SubscriptionQueue.fetchOrder(due,round)
-        sources.forEach { autoSourceAttempts[net + "|" + it] = AutoSourceAttempt(now, failed = false) }
+        val sources=if(prefetch) due.filter(SubscriptionHead::supports).take(2)
+            else SubscriptionQueue.fetchOrder(due,round)
+        if(!prefetch) sources.forEach { autoSourceAttempts[net + "|" + it] = AutoSourceAttempt(now, failed = false) }
         if (autoSourceAttempts.size > 256) autoSourceAttempts.entries.sortedBy { it.value.at }
             .take(autoSourceAttempts.size - 256).forEach { autoSourceAttempts.remove(it.key, it.value) }
-        kotlinx.coroutines.withTimeoutOrNull(AutoDiscoveryPolicy.SOURCE_MS + 1000) {
+        val sourceBudget=if(sources.any(SubscriptionHead::supports)) SubscriptionHead.BUDGET_MS else AutoDiscoveryPolicy.SOURCE_MS
+        kotlinx.coroutines.withTimeoutOrNull(sourceBudget + 1000) {
             sources.map { url -> async(Bg.io) {
                 val key = net + "|" + url
                 var useful = false
@@ -1887,19 +1898,31 @@ object Actions {
                     val urls = listOfNotNull(mirrors.firstOrNull(), mirrors.firstOrNull { it.contains("cdn.jsdelivr.net/") }
                         ?: mirrors.getOrNull(1)).distinct()
                     val list = AutoSubscriptionFetch.firstUseful(urls) { address ->
-                        AutoSubscriptionFetch.text(address)?.let { body ->
+                        AutoSubscriptionFetch.routes(url,address)?.let { body ->
                             LinkParser.parseMany(body, url).filter(AutoEligibility::vlessServer).take(MAX_PER_SUB).takeIf { it.isNotEmpty() }
                         }
                     }
                     kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     if (list != null && Net.key(app) == net && Net.underlying(app)?.toString() == network &&
                         Store.state.value.settings.let { it.autoUpdateSubs && url in it.subscriptions }) {
-                        Store.replaceSource(url, list)
-                        onBatch(list)
+                        if(SubscriptionHead.supports(url)) {
+                            Store.update { live ->
+                                if(!live.settings.autoUpdateSubs || url !in live.settings.subscriptions) live
+                                else live.copy(servers=SubscriptionHead.merge(live.servers,list,url,MAX_PER_SUB))
+                            }
+                            val saved=Store.state.value.servers.associateBy { it.id }
+                            val admitted=list.mapNotNull { saved[it.id] }
+                            if(admitted.isEmpty()) return@async
+                            if(com.vlesscardvpn.BuildConfig.DEBUG) android.util.Log.i("E2E","subscription head admitted=${admitted.size}")
+                            onBatch(admitted)
+                        } else {
+                            Store.replaceSource(url, list)
+                            onBatch(list)
+                        }
                         useful = true
                     }
                 } finally {
-                    autoSourceAttempts[key] = AutoSourceAttempt(android.os.SystemClock.elapsedRealtime(), failed = !useful)
+                    if(!prefetch) autoSourceAttempts[key] = AutoSourceAttempt(android.os.SystemClock.elapsedRealtime(), failed = !useful)
                 }
             } }.awaitAll()
         }
