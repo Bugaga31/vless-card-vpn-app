@@ -1399,9 +1399,11 @@ object Actions {
             val working = AutoEligibility.servicePool(preferred(st,st.servers.filter { st.state(it).works }),
                 { st.state(it) }, network.first, System.currentTimeMillis())
             val hints = if (working.isEmpty()) emptyMap() else try {
-                kotlinx.coroutines.withTimeoutOrNull(1000L) {
-                    Tester.fastFilter(working, budgetMs = 900, foreground = true)
-                }.orEmpty()
+                val head=working.sortedWith(ServerChoice.downloadOrder(st::state,network.first,System.currentTimeMillis()))
+                    .take(FirstRouteWindow.size(ProbeConcurrencyPolicy.normalize(st.settings.probeParallel)))
+                FirstRouteWindow.collect { hint ->
+                    Tester.fastFilter(head,budgetMs=FirstRouteWindow.DEADLINE_MS,foreground=true,onHint=hint)
+                }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
               catch (_: Exception) { emptyMap() }
             ensureActive()
@@ -1817,17 +1819,23 @@ object Actions {
         val outcome=AutoSearchCampaign.runPersistent(network = { Net.key(app) + "|" + Net.underlying(app)?.toString() },
             online = { online() }, elapsed = android.os.SystemClock::elapsedRealtime,
             restMs = { SearchPacingPolicy.rest(PhonePower.refresh(app)) },
-            exhausted = { attempted -> Store.state.value.let { st -> preferred(st, st.servers).none { it.id !in attempted } } },
+            exhausted = { attempted -> Store.state.value.let { st ->
+                preferred(st,st.servers).none { it.id !in attempted && AutoEligibility.vlessServer(it) }
+            } },
             waiting = { _, _ -> },
             onWait = { wait ->
+                if(com.vlesscardvpn.BuildConfig.DEBUG) android.util.Log.i("E2E","startup wait=${wait.reason}")
                 progress.value = progress.value.copy(title = SearchFeedback.title(wait), done = 0, total = 0,
                     message = SearchFeedback.message(wait, statistics.snapshot()))
                 SlowRouteConsent.expose()
                 Tunnel.status.value = Tunnel.Status(Tunnel.State.CONNECTING,
                     if(wait.reason==AutoSearchCampaign.WaitReason.OFFLINE) "Жду сеть…" else "Продолжаю поиск…",
+                    check = SearchFeedback.summary(wait,statistics.snapshot(),AutoChecks.current.telegram),
                     checkOk = null)
             }) { round, attempted ->
             setNetwork()
+            if(Tunnel.status.value.state==Tunnel.State.CONNECTING && Tunnel.socks==null)
+                Tunnel.status.value=Tunnel.status.value.copy(check="Проверяю маршруты · попытка ${round+1}")
             progress.value = progress.value.copy(title="Авто: проверяю маршруты",done=0,total=0,
                 message="Сначала подписки с хорошей историей в этой сети, затем новые источники. Проверяем небольшими порциями; рабочий маршрут ещё не подтверждён.")
             refreshPublicCloud(foreground = true)
@@ -1954,14 +1962,15 @@ object Actions {
             // Fetch immediately, alongside cached-catalog probes. First useful source wins;
             // one blocked subscription cannot hold the connect button for all other sources.
             var nativeCohorts = 0
+            val refused = mutableSetOf<String>()
             kotlinx.coroutines.withTimeoutOrNull(AutoDiscoveryPolicy.FIRST_CONNECT_MS) {
-                ForegroundDiscoveryPump.run(batches, cached = { sourceWindow() },
+                ForegroundDiscoveryPump.run(batches, cached = { Store.state.value.servers },
                     keepGoing = { !started.started && sameNetwork() && (!continuous || nativeCohorts == 0) },
                     usable = { it.id !in attempted && AutoEligibility.vlessServer(it) }) { batch ->
                     val ranked = sourceWindow(batch)
                     val cohort = if (continuous) ranked.take(AutomaticCoachPolicy.nativeCohortSize(Store.state.value.settings.probeParallel)) else ranked
                     nativeCohorts++
-                    notes += quickTest(cohort, firstReady, attempted, firstWaveOnly = true, allowMaskRescue = false, statistics = statistics)
+                    notes += quickTest(cohort, firstReady, attempted, firstWaveOnly = true, allowMaskRescue = false, statistics = statistics, refused = refused)
                 }
             }
             // A separate small budget: a slow native wave/source cannot silently starve mask rescue.
@@ -1969,7 +1978,7 @@ object Actions {
             if (continuous && !started.started && sameNetwork()) {
                 val st = Store.state.value
                 val candidates = AutoMaskSearchPolicy.candidates(ServerChoice.diverse(preferred(st,st.servers).filter {
-                    it.id in attempted && !st.state(it).works
+                    it.id in attempted && it.id !in refused && !st.state(it).works
                 }.sortedBy { if(st.state(it).tcpMs>0) 0 else 1 },64),round)
                 quickMaskRescue(candidates,net,handle)?.let(firstReady)
             }
@@ -2016,7 +2025,7 @@ object Actions {
     }
 
     /** Cached cloud/network candidates first; no whole-catalog TCP scan or video downloads before first connect. */
-    suspend fun quickTest(list: List<Server>, onFirst: ((Server) -> Boolean)? = null, attempted: MutableSet<String> = mutableSetOf(), firstWaveOnly: Boolean = false, allowMaskRescue: Boolean = true, statistics: AutoSearchStatistics? = null, wave: Int = 0): String {
+    suspend fun quickTest(list: List<Server>, onFirst: ((Server) -> Boolean)? = null, attempted: MutableSet<String> = mutableSetOf(), firstWaveOnly: Boolean = false, allowMaskRescue: Boolean = true, statistics: AutoSearchStatistics? = null, wave: Int = 0, refused: MutableSet<String>? = null): String {
         CloudSpeed.loadCached(app)
         val st = Store.state.value
         val untried = list.filter { it.id !in attempted }
@@ -2062,7 +2071,9 @@ object Actions {
             sourceQuality.map {it.source},ConnectPolicy.FIRST,provenLeader) else proposed
         val known=allEligible.filter {st.state(it).works || st.state(it).tcpMs>0}
             .sortedWith(compareBy<Server>{!st.state(it).works}.thenByDescending {st.state(it).checkedAt})
-        val first=KnownRouteQueue.merge(firstBase,known,ConnectPolicy.FIRST){it.id}
+        val prefix=KnownRouteQueue.merge(firstBase,known,ConnectPolicy.FIRST){it.id}
+        val first=if(firstWaveOnly) (prefix+eligible).distinctBy { it.id }
+            .take(FirstRouteWindow.size(ProbeConcurrencyPolicy.normalize(st.settings.probeParallel))) else prefix
         val cachedGood = first.filter { st.state(it).evidenceFor(net).let { e -> e.successes > 0 && e.streak == 0 && time >= e.at && time - e.at < 1800000 } }.map { it.id }.toSet()
         val ping = first.filter { it.id !in cachedGood }
         val earlyHandoff = firstWaveOnly
@@ -2075,14 +2086,36 @@ object Actions {
             message = if (earlyHandoff) "${first.map {it.source}.distinct().size} источников · ранее отвечали ${first.count {st.state(it).works || st.state(it).tcpMs>0}} · до $slots параллельно. Приоритет — местная история; каждый маршрут подтверждаем выбранными проверками: ${AutoChecks.label()}." else
                 "Одновременно до $slots · ${cachedGood.size} с недавним подтверждением" +
                     " · выбранный лимит ${st.settings.probeParallel}")
-        val reachable = if (ConnectPolicy.requiresTcpFilter(earlyHandoff))
-            Tester.fastFilter(ping, budgetMs = AdaptiveProbeLoad.prefilterBudgetMs(slots), foreground = true) else emptyMap()
+        val observedWindow=Net.observation(app) ?: return "Ожидаю сеть"
+        if(observedWindow.profile!=net || observedWindow.handle!=network) return "Сеть изменилась"
+        val reachable = when {
+            !ConnectPolicy.requiresTcpFilter(earlyHandoff) -> emptyMap()
+            earlyHandoff -> FirstRouteWindow.collect { hint ->
+                Tester.fastFilter(ping,budgetMs=FirstRouteWindow.DEADLINE_MS,foreground=true,onHint=hint)
+            }
+            else -> Tester.fastFilter(ping,budgetMs=AdaptiveProbeLoad.prefilterBudgetMs(slots),foreground=true)
+        }
+        if (!Net.matches(app,observedWindow)) return "Сеть изменилась, заново выбираю маршрут"
         if (reachable.isNotEmpty()) Store.setStates(reachable.mapValues { (_, ms) -> { old: com.vlesscardvpn.model.ServerState -> old.copy(tcpMs = ms) } })
         val saturated = AdaptiveProbeLoad.keepTcpFailures(AdaptiveProbeLoad.lastFailureRatio)
-        val available = first.filter { saturated || (reachable[it.id] ?: -1) != 0 }.ifEmpty { first }
-        val ordered = available.sortedBy { if (it.id in cachedGood || (reachable[it.id] ?: -1) > 0) 0 else 1 }
+        val prioritized = FirstRouteWindow.prioritize(first,cachedGood,reachable,saturated) { it.id }
+        val ordered = if(earlyHandoff && refused!=null) prioritized else prioritized.ifEmpty { first }
+        if (earlyHandoff && !saturated && ordered.size<first.size) {
+            // Only confirmed refusals are done for this pass. Timeouts and cancelled
+            // DNS lookups remain untried. No negative training from a TCP hint.
+            val deferred=reachable.filterValues { it==0 }.keys
+            attempted.addAll(deferred)
+            refused?.addAll(deferred)
+        }
+        if (earlyHandoff && com.vlesscardvpn.BuildConfig.DEBUG)
+            android.util.Log.i("E2E","startup hints pool=${first.size} live=${reachable.count { it.value>0 }} refused=${reachable.count { it.value==0 }}")
+        if(ordered.isEmpty()) return "Адреса недоступны, продолжаю поиск"
         // First connect as soon as one real HTTPS route passes; compare the remaining candidates after the tunnel is up.
-        val shortlist = ServerChoice.diverse(ordered, ConnectPolicy.shortlistLimit(firstWaveOnly))
+        val shortlist = if(earlyHandoff) {
+            val (ready,others)=ordered.partition { it.id in cachedGood || (reachable[it.id] ?: -1)>0 }
+            (ServerChoice.diverse(ready,ConnectPolicy.FIRST) + ServerChoice.diverse(others,ConnectPolicy.FIRST))
+                .take(ConnectPolicy.FIRST)
+        } else ServerChoice.diverse(ordered, ConnectPolicy.shortlistLimit(false))
         val passed = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
         val firstFired = java.util.concurrent.atomic.AtomicBoolean(false)
         val firstCallback: ((Server) -> Unit)? = onFirst?.let { callback -> { server ->

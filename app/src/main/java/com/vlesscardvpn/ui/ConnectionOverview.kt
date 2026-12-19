@@ -42,6 +42,8 @@ fun ConnectionOverview(status:Tunnel.Status,hideRoute:Boolean,modeLabel:String,o
     LaunchedEffect(owner) {owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
         while(true) {now=android.os.SystemClock.elapsedRealtime();kotlinx.coroutines.delay(1000)}
     }}
+    val searching=status.state==Tunnel.State.CONNECTING
+    val searchStart=remember(searching) { android.os.SystemClock.elapsedRealtime() }
     val profile=AutoCheckProfile.of(settings.autoChecks)
     val current=evidence?.let {e->HomeDataMapper.proofCurrent(e.profile==profile,e.limit==settings.autoLatencyMaxMs,
         e.at,now,NetworkObservation.accepts(e.network,Net.observation(ctx)),e.runtimeEpoch==runtime.epoch,
@@ -87,6 +89,17 @@ fun ConnectionOverview(status:Tunnel.Status,hideRoute:Boolean,modeLabel:String,o
                 Box(Modifier.size(7.dp).clip(CircleShape).background(if(series?.stable==false) Warn else tone))
                 val subtitle=when {
                     series!=null -> "HTTPS и DNS · ${series.answered}/3"+(series.medianMs?.let { " · $it мс" } ?: "")
+                    searching -> {
+                        val p by Actions.progress.collectAsState()
+                        val stage=when {
+                            Tunnel.socks!=null -> "Запускаю VPN"
+                            p.running && p.title.contains("маскиров",ignoreCase=true) -> "Проверяю маскировку"
+                            p.running && p.title.contains("ждём новые",ignoreCase=true) -> "Жду повторной проверки"
+                            settings.mode==com.vlesscardvpn.model.Mode.AUTO -> "Подбираю маршрут"
+                            else -> "Подключаюсь"
+                        }
+                        "$stage · ${(now-searchStart).coerceAtLeast(0L)/1000} с"
+                    }
                     !on && modeLabel=="Авто" -> "Авто · сервер и маскировка"
                     else -> modeLabel
                 }

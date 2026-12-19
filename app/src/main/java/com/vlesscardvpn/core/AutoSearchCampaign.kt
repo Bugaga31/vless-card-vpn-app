@@ -65,7 +65,11 @@ object AutoSearchCampaign {
         return Outcome(value,Stop.FOUND,waves,attempted)
     }
 
-    const val RETRY_CATALOG_MS = 60_000L
+    const val RETRY_CATALOG_MS = 4_000L
+    // Measured from the start of a pass. Between complete misses, increase the
+    // delay to limit repeat traffic. New entries and network changes bypass it.
+    fun retryAfter(misses:Int):Long =
+        (RETRY_CATALOG_MS shl misses.coerceIn(0,3)).coerceAtMost(30_000L)
     const val WAVE_PAUSE_MS = 1000L
     @Suppress("UNUSED_PARAMETER")
     fun backoff(round: Int): Long = WAVE_PAUSE_MS
@@ -84,16 +88,20 @@ object AutoSearchCampaign {
     ): T {
         var identity = network()
         var resetAt = elapsed()
+        var misses = 0
         var round = 0
         val attempted = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
         while (true) {
             currentCoroutineContext().ensureActive()
             val next = network()
             val now = elapsed()
-            if (next != identity || now < resetAt || (now - resetAt >= RETRY_CATALOG_MS && exhausted(attempted))) {
+            if (next != identity || now < resetAt || (now - resetAt >= retryAfter(misses) && exhausted(attempted))) {
+                if (next != identity || now < resetAt) {
+                    misses = 0
+                    round = 0
+                } else if (attempted.isNotEmpty()) misses = (misses + 1).coerceAtMost(3)
                 attempted.clear()
                 resetAt = now
-                if (next != identity) round = 0
                 identity = next
             }
             if (!online()) {
@@ -102,7 +110,7 @@ object AutoSearchCampaign {
                 pause(2000L)
                 continue
             }
-            // Retest exhausted catalogs at most once per minute. Re-evaluate every second so
+            // Re-evaluate an exhausted catalogue every second so
             // new subscriptions and network changes can resume discovery without a busy loop.
             if (idleOnExhaustion && attempted.isNotEmpty() && exhausted(attempted)) {
                 waiting(round, false)

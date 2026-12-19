@@ -5,6 +5,7 @@ import com.vlesscardvpn.xray.Mask
 import com.vlesscardvpn.xray.XrayConfigBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
@@ -111,7 +112,8 @@ object Tester {
     }
 
     /** Bounded TCP hint, never an authenticated Reality/TLS verdict. Timeout is unknown, not a blacklist. */
-    suspend fun fastFilter(servers: List<Server>, budgetMs: Long = 600, foreground: Boolean = false): Map<String, Int> = coroutineScope {
+    suspend fun fastFilter(servers: List<Server>, budgetMs: Long = 600, foreground: Boolean = false,
+                           onHint: ((String,Int)->Unit)? = null): Map<String, Int> = coroutineScope {
         val plan = PhonePower.state.value
         // Raw TCP sockets are not routes: window follows the device plan, not the route ceiling,
         // so a 20-host wave finishes in about one timeout instead of four.
@@ -141,6 +143,7 @@ object Tester {
                     }
                 } ?: -1
             }
+            onHint?.invoke(server.id,result)
             server.id to result
         } } }.awaitAll().toMap()
     }
@@ -610,7 +613,10 @@ object Tester {
             val probeLimit = if (ceiling > 0) parallel.coerceAtMost(ceiling) else ProbeConcurrencyPolicy.limit(parallel,selectedParallel,plan,foreground)
             // Avoid creating 20 idle SOCKS/outbound routes for only five active workers.
             val effectiveBatch = ProbeConcurrencyPolicy.batch(batch,probeLimit)
-            for (all in chunks(variants, effectiveBatch)) {
+            val pending = java.util.ArrayDeque(chunks(variants, effectiveBatch))
+            while (pending.isNotEmpty()) {
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                val all = pending.removeFirst()
                 val idx = all.filter { i -> if (skipped(i)) { onEach(i, SKIPPED); false } else true }
                 if (idx.isEmpty()) continue
                 ProbeArbiter.withPermit(foreground) {
@@ -621,16 +627,15 @@ object Tester {
                 val core = XrayCore.Instance("test")
                 val started = runCatching { core.start(XrayConfigBuilder.testConfig(chunk, ports, byeDpiPort, dpiPorts, probeMux())) }
                 if (started.isFailure || !core.running) {
-                    // A broken link must not hide the others: fall back to one instance per variant.
                     core.stop()
-                    chunk.forEachIndexed { i, v ->
-                        if (skipped(idx[i])) { onEach(idx[i], SKIPPED); return@forEachIndexed }
-                        onStarted?.invoke(idx[i])
-                        val one = XrayCore.Instance("test1")
-                        val p = freePorts(1)
-                        val ok = runCatching { one.start(XrayConfigBuilder.testConfig(listOf(v), p, byeDpiPort, dpiPorts, probeMux())) }.isSuccess && one.running
-                        try { report(idx[i], if (ok) CancellableProbe.run { bind -> probeSocks(p[0], testUrl, big = big, youtube = youtube, telegram = telegram, attempts = attempts, budgetMs = serviceBudget, onCall = { call -> bind { call.cancel() } }, calls = calls, onCancel = bind, autoChecks=autoChecks, connectivityBudgetMs=FirstConnectivityBudget.cap(foreground,autoChecks!=null)) } else Probe(0, null, null, "конфиг не принят ядром")) }
-                        finally { one.stop() }
+                    started.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) throw it }
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    if (idx.size == 1) {
+                        onStarted?.invoke(idx.single())
+                        report(idx.single(), Probe(0,null,null,"Конфигурация отклонена ядром"))
+                    } else {
+                        // Breadth first. Try the other half before splitting a bad half again.
+                        for (part in FirstRouteWindow.split(idx)) pending.addLast(part)
                     }
                     return@withPermit
                 }
