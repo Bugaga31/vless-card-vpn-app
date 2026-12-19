@@ -1,0 +1,58 @@
+package com.vlesscardvpn.field
+
+import android.content.Context
+import com.vlesscardvpn.core.BoundedInput
+import com.vlesscardvpn.core.CancellableProbe
+import com.vlesscardvpn.core.LocalSecrets
+import com.vlesscardvpn.model.Subs
+import kotlinx.coroutines.*
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.util.concurrent.TimeUnit
+
+object FieldStore {
+    private var geo: CountryIndex? = null
+    @Volatile var catalog: FieldCatalog? = null
+        private set
+    @Synchronized private fun index(ctx: Context): CountryIndex =
+        geo ?: CountryIndex.load(ctx.assets.open("geoip")).also { geo=it }
+    fun load(ctx: Context) = catalog ?: LocalSecrets.readState(ctx)?.let {
+        FieldCatalog.parse(it,index(ctx)).takeIf { data -> data.ready }?.also { data -> catalog=data }
+    }
+    fun import(ctx: Context, body: String): FieldCatalog {
+        val result = FieldCatalog.parse(body,index(ctx))
+        if (result.ready) {
+            LocalSecrets.writeState(ctx,result.compact)
+            catalog = result
+        }
+        return result
+    }
+    fun forget(ctx: Context) {
+        LocalSecrets.deleteState(ctx)
+        catalog=null
+    }
+    /** Only an explicit UI action may fetch the public catalogue, while this VPN is off. */
+    suspend fun download(ctx: Context): FieldCatalog = coroutineScope {
+        check(!FieldState.flow.value.running)
+        val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+            .callTimeout(18,TimeUnit.SECONDS).retryOnConnectionFailure(false).build()
+        val urls = listOf(Subs.CLOUD_WORKS, Subs.CLOUD_WORKS.replace("works.txt","alive_ru.txt"))
+        val data = urls.map { url ->
+            async {
+                try {
+                    CancellableProbe.run { bind ->
+                        val call = client.newCall(Request.Builder().url(url).build())
+                        bind { call.cancel() }
+                        call.execute().use {
+                            check(it.code==200)
+                            BoundedInput.read(requireNotNull(it.body).byteStream(),8*1024*1024).toString(Charsets.UTF_8)
+                        }
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) { "" }
+            }
+        }.awaitAll()
+        check(data.any { it.isNotBlank() })
+        import(ctx,data.joinToString("\n"))
+    }
+}

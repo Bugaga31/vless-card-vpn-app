@@ -466,7 +466,8 @@ object XrayConfigBuilder {
             ins.put(JSONObject().put("tag", "t$i").put("listen", "127.0.0.1").put("port", ports[i]).put("protocol", "socks")
                 .put("settings", JSONObject().put("auth", "noauth").put("udp", true).put("ip", "127.0.0.1")))
             // Same mux decision as vpnConfig: a probe must not pass a server that the live tunnel then runs differently.
-            outs.put(outbound(s, "v$i", resolveMask(m, byeDpiPort, dpiPorts), mux))
+            require(resolveMask(m, byeDpiPort, dpiPorts) == m) { "Запрошенная маскировка недоступна" }
+            outs.put(outbound(s, "v$i", m, mux))
             rules.put(JSONObject().put("inboundTag", arr("t$i")).put("outboundTag", "v$i"))
         }
         dpiOutbounds(outs, byeDpiPort, dpiPorts)

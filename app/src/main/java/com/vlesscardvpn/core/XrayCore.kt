@@ -51,7 +51,7 @@ object XrayCore {
         private val controller: CoreController = Libv2ray.newCoreController(object : CoreCallbackHandler {
             override fun startup(): Long = 0
             override fun shutdown(): Long = 0
-            override fun onEmitStatus(code: Long, msg: String?): Long { lastStatus = msg.orEmpty(); Log.i(TAG, "$name: $msg"); return 0 }
+            override fun onEmitStatus(code: Long, msg: String?): Long { lastStatus = msg.orEmpty(); if (com.vlesscardvpn.BuildConfig.DEBUG) Log.i(TAG, "$name: $msg"); return 0 }
         })
         val running: Boolean get() = runCatching { controller.isRunning }.getOrDefault(false)
         /** Throws with the core's message if the config is rejected. */
