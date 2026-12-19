@@ -470,7 +470,7 @@ class TunnelService : VpnService() {
             liveNotification(route)
             watchNetwork()
             torLoop()
-            verifySoon(0)
+            verifyStartup()
             // Instant start: DNS and first TLS handshakes fire at once, in parallel — not after the verify.
             scope.launch { runCatching { warmUp() } }
             // 1.2.203: the TLS warm-up now respects the phone-power gate the DNS warm already
@@ -513,6 +513,7 @@ class TunnelService : VpnService() {
         } catch (e: Throwable) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             chainChoice = null; usedChain = null
+            if (BuildConfig.DEBUG) Log.i("E2E","vpn startup failure phase=$connectPhase type=${e.javaClass.simpleName}")
             if (BuildConfig.DEBUG) Log.i("E2E", com.vlesscardvpn.core.ConnectDiagnostics.describe("connect",connectPhase,e))
             Log.w(TAG, "connect failed", e)
             Log.i("E2E", "connect failed: ${e.message}")
@@ -688,7 +689,34 @@ class TunnelService : VpnService() {
             com.vlesscardvpn.core.AutoLatencyPolicy.MAX_MS,android.os.SystemClock.elapsedRealtime())
     }
 
-    private fun verifySoon(delayMs: Long, suspectedFailure:Boolean=false) {
+    private var startupCheck: Job? = null
+
+    /** A probe can be discarded when Android updates the physical link during TUN setup.
+     * Only a completed check counts. Re-sample on the current path, never publish discarded data. */
+    private fun verifyStartup() {
+        startupCheck?.cancel()
+        val instance = core ?: return
+        val auth = Tunnel.socks ?: return
+        val epoch = com.vlesscardvpn.core.MaskRuntimeEvidence.state.value.epoch
+        if (BuildConfig.DEBUG) Log.i("E2E","vpn startup tun=${tun!=null}")
+        verifySoon(0)
+        if (tun==null || usedTorRoute) return
+        startupCheck=scope.launch {
+            repeat(2) { attempt ->
+                checkJob?.join()
+                delay(if (attempt==0) 350L else 1000L)
+                if (instance !== core || Tunnel.socks!=auth || tun==null ||
+                    epoch!=com.vlesscardvpn.core.MaskRuntimeEvidence.state.value.epoch ||
+                    Tunnel.status.value.state!=Tunnel.State.CONNECTED ||
+                    !serviceLease.contextChanged(serviceCheckKey()) || Net.underlying(this@TunnelService)==null ||
+                    netJob?.isActive==true || recoveryJob?.isActive==true) return@launch
+                if (BuildConfig.DEBUG) Log.i("E2E","vpn startup recheck=${attempt+1}")
+                verifySoon(0)
+            }
+        }
+    }
+
+    @Synchronized private fun verifySoon(delayMs: Long, suspectedFailure:Boolean=false) {
         if(!serviceLease.due(serviceCheckKey(),android.os.SystemClock.elapsedRealtime(),checkJob?.isActive==true,suspectedFailure)) return
         checkJob = scope.launch {
             delay(delayMs)
@@ -696,6 +724,7 @@ class TunnelService : VpnService() {
             val auth = Tunnel.socks ?: return@launch
             val port = auth.port
             val sampledServiceKey=serviceCheckKey()
+            if(BuildConfig.DEBUG) Log.i("E2E","vpn startup probe")
             val sampledNet = Net.key(this@TunnelService)
             val sampledHandle = Net.underlying(this@TunnelService)?.toString()
             val sampledServers = usedServers.toList()
@@ -758,11 +787,13 @@ class TunnelService : VpnService() {
             }
             // A SOCKS HTTPS success uses remote name resolution and does not prove
             // Android apps' UDP DNS path. Never show a healthy VPN on that evidence alone.
+            if(BuildConfig.DEBUG) Log.i("E2E","vpn startup HTTPS=${p.works}")
             val measuredBeforeDns = p
             val httpsReachable = p.works
             val dnsOk = if (p.works && !st.proxyOnly) com.vlesscardvpn.core.CancellableProbe.run { bind ->
                 Tester.dnsViaSocks(port, auth.user, auth.pass, budgetMs = 4500, onCancel = bind)
             } else st.proxyOnly
+            if(BuildConfig.DEBUG) Log.i("E2E","vpn startup dns=$dnsOk")
             if (p.works && !dnsOk) p = p.copy(realMs = 0, error = "DNS через туннель не отвечает")
             val chainExitRejected = if(usedChain?.chain?.layout?.tor == true) {
                 val country=com.vlesscardvpn.core.CancellableProbe.run {bind -> Tester.exitCountry(port,1000,onCall={call->bind {call.cancel()}})}
@@ -2449,6 +2480,7 @@ class TunnelService : VpnService() {
         if (error != null) com.vlesscardvpn.tor.TorCard.stopEmbedded()
         if (!keepTun) runCatching { com.vlesscardvpn.core.Traffic.tick() }
         liveJob?.cancel()
+        startupCheck?.cancel(); startupCheck=null
         seriesJob?.cancel(); seriesJob=null; VpnSeries.live.value=null
         scoutJob?.cancel(); scoutJob=null
         standbyJob?.cancel(); standbyJob=null; standbyAttemptAt=null

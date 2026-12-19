@@ -170,11 +170,14 @@ def run(root):
         else: raise RuntimeError('Warm reconnect failed')
         assert 'auto warm proof accepted' in logs, 'warm proof was not reused'
         print('PASS warm tap to authenticated listener, observed ms',round(1000*(time.monotonic()-start)))
-        for _ in range(150):
+        # The first short probe may be followed by the full recovery and DNS budgets.
+        deadline=time.monotonic()+48
+        while time.monotonic()<deadline:
             if 'check ok=true' in events(): break
             time.sleep(.1)
         else: raise RuntimeError('Warm route was not healthy')
         print('PASS warm tap to live HTTPS and DNS, observed ms',round(1000*(time.monotonic()-start)))
+        assert events().count('socks port=') == 1, 'warm start replaced the cached route'
         # No pre-seeded cloud preference. Verify a fresh install after two real connections.
         prefs=adb('shell','run-as',APP,'ls','shared_prefs').split()
         if 'report.xml' in prefs:
@@ -183,8 +186,10 @@ def run(root):
             assert all(e.get('value')=='false' for e in report_prefs if e.get('name')=='on')
         print('PASS no persisted reporting ID, crash queue or public cloud sync stamp by default')
     finally:
+        print('App process running:',bool(adb('shell','pidof',APP,check=False).strip()))
+        print('Local TLS fixture alive:',proc.poll() is None)
         for line in events().splitlines():
-            if any(k in line for k in ('fixture state mode=', 'standby wave=', 'standby prepared count=', 'auto handoff selected=', 'check ok=', 'auto warm', 'alternate mask ', 'scout check=', 'vpn series replies=')):
+            if any(k in line for k in ('service command=', 'vpn startup ', 'handoff delta', 'fixture state mode=', 'standby wave=', 'standby prepared count=', 'auto handoff selected=', 'check ok=', 'auto warm', 'alternate mask ', 'scout check=', 'vpn series replies=')):
                 print(line.split('err=')[0][:165])
         proc.terminate()
         proc.wait(timeout=10)
