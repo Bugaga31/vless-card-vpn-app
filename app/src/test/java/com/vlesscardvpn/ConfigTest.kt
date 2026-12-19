@@ -92,7 +92,14 @@ class ConfigTest {
         try { XrayConfigBuilder.vpnConfig(emptyList(),Settings(mode=Mode.BYEDPI),1080); org.junit.Assert.fail("serverless route accepted") } catch(e:IllegalArgumentException) { assertTrue(e.message!!.contains("сервер")) }
         dump("vpn-hybrid", XrayConfigBuilder.vpnConfig(listOf(servers[0] to null, servers[1] to null), Settings(mode = Mode.HYBRID, balance = com.vlesscardvpn.model.Balance.LEAST_LOAD), 1080))
         val variants = Masks.ALL.map { servers[0] to it } + servers.map { it to null }
-        dump("test", XrayConfigBuilder.testConfig(variants, variants.indices.map { 20000 + it }, 1080))
+        // A probe now requires its exact engine. Supply a distinct fixture port for each fixed strategy.
+        val ports = (Masks.strategies(Masks.ALL) - Masks.CURRENT_DPI).mapIndexed { i,id -> id to (16000+i) }.toMap()
+        val config = XrayConfigBuilder.testConfig(variants, variants.indices.map { 20000 + it }, 1080, ports)
+        val tags = JSONObject(config).getJSONArray("outbounds").let { list ->
+            (0 until list.length()).map { list.getJSONObject(it).getString("tag") }.toSet()
+        }
+        assertTrue(ports.keys.all { XrayConfigBuilder.dpiTag(it) in tags })
+        dump("test", config)
     }
 
     @Test fun stealthSocksMuxDnsAndLeaks() {
