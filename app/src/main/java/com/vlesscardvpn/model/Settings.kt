@@ -30,7 +30,7 @@ data class Settings(
     val ruWhitelist: Boolean = false,
     val ruAllDirect: Boolean = false,
     val blockAds: Boolean = true,
-    /** Tracker/telemetry block + DoT port 853: apps can't bypass the app's DNS to phone home unseen. */
+    /** Filters known telemetry domains and port 853. This cannot prevent all tracking. */
     val blockTrackers: Boolean = true,
     val byeDpiArgs: String = DEFAULT_BYEDPI,
     val byeDpiSni: String = "ya.ru",

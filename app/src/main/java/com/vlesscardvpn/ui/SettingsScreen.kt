@@ -265,7 +265,7 @@ fun SettingsScreen(openAssistant: () -> Unit = {}) {
                 Text(if (adBusy) "Обновляю…" else "Обновить список сейчас")
             }
         }
-        Toggle("Режим «Не отслеживается»", "Режет мобильную телеметрию (Firebase/Crashlytics/Sentry/AppsFlyer/TikTok-аналитика) и DoT 853 — приложения не могут обойти DNS приложения и слить телеметрию мимо VPN", s.blockTrackers) { v -> set { it.copy(blockTrackers = v) } }
+        Toggle("Блокировать известные трекеры", "Фильтрует адреса из встроенного списка и блокирует порт 853 для DNS. Сайты всё ещё могут узнать вас по аккаунту, cookie или параметрам устройства.", s.blockTrackers) { v -> set { it.copy(blockTrackers = v) } }
         Toggle("Ускорение телефона", "Кэш DNS снижает повторные ожидания. MTU выбирается по сети (1280–1400), без гигантских пакетов. Это оптимизация VPN, не ускорение других приложений", s.turbo) { v -> set { it.copy(turbo = v) } }
         var lim by remember(s.monthLimitGb) { mutableStateOf(if (s.monthLimitGb > 0) s.monthLimitGb.toString() else "") }
         OutlinedTextField(lim, { v -> lim = v.filter { it.isDigit() }.take(5); set { it.copy(monthLimitGb = lim.toIntOrNull() ?: 0) } }, singleLine = true,
