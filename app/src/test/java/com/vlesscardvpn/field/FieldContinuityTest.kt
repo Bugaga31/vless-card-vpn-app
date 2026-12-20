@@ -6,6 +6,11 @@ import org.junit.Test
 import org.junit.Assert.*
 
 class FieldContinuityTest {
+    @Test fun backupFixtureIsDebugOnly() {
+        val node=com.vlesscardvpn.model.Server("reserve","vless","127.0.0.2",9444,"test",security="tls",sni="node.test",pcs="0".repeat(64))
+        assertEquals(com.vlesscardvpn.BuildConfig.DEBUG,com.vlesscardvpn.core.ServerOnlyPolicy.userRoute(node))
+        assertFalse(com.vlesscardvpn.core.ServerOnlyPolicy.userRoute(node.copy(port=9445)))
+    }
     @Test fun telegramAloneNeverRemovesTheBridge() {
         for (misses in 0..12) {
             assertEquals(Continuity.Action.SERVICE_ONLY,Continuity.decide(Reading(102,true,false),misses))

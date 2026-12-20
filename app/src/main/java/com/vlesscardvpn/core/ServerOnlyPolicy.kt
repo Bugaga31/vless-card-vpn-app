@@ -19,7 +19,9 @@ object ServerOnlyPolicy {
     fun userRoute(server: Server): Boolean = isRemoteServer(server) ||
         // Only debug builds can use an in-process encrypted-protocol fixture. Never admit local Tor/SOCKS.
         com.vlesscardvpn.BuildConfig.DEBUG && server.protocol in setOf("vless", "vmess", "trojan", "shadowsocks", "hysteria2") &&
-        server.address in setOf("127.0.0.1", "::1") && server.port in 1..65535
+        ((server.address in setOf("127.0.0.1", "::1") && server.port in 1..65535) ||
+            (server.address=="127.0.0.2" && server.port==9444 && server.protocol=="vless" &&
+                server.sni=="node.test" && server.security=="tls" && server.pcs.length==64))
 
     private fun isLocalHost(value: String): Boolean {
         val host = value.trim().trim('[', ']').trimEnd('.').lowercase()
