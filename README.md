@@ -1,6 +1,6 @@
 # VLESS Card VPN для Android
 
-[Стабильная версия](https://github.com/Bugaga31/vless-card-vpn-app/releases/latest) · [2.0.5 Preview](https://github.com/Bugaga31/vless-card-vpn-app/releases/tag/v2.0.5-preview) · [RU 2.0.6 Preview](https://github.com/Bugaga31/vless-card-vpn-app/releases/tag/v2.0.6-preview) · [RU 2.0.7 Preview](https://github.com/Bugaga31/vless-card-vpn-app/releases/tag/v2.0.7-preview) · [Сообщить об ошибке](https://github.com/Bugaga31/vless-card-vpn-app/issues)
+[Стабильная версия](https://github.com/Bugaga31/vless-card-vpn-app/releases/latest) · [2.0.5 Preview](https://github.com/Bugaga31/vless-card-vpn-app/releases/tag/v2.0.5-preview) · [RU 2.0.6 Preview](https://github.com/Bugaga31/vless-card-vpn-app/releases/tag/v2.0.6-preview) · [RU 2.0.7 Preview](https://github.com/Bugaga31/vless-card-vpn-app/releases/tag/v2.0.7-preview) · [RU 2.0.8 Preview](https://github.com/Bugaga31/vless-card-vpn-app/releases/tag/v2.0.8-preview) · [Сообщить об ошибке](https://github.com/Bugaga31/vless-card-vpn-app/issues)
 
 Клиент Xray для Android 7 и новее. Добавьте конфигурацию или подписку, выберите сервер либо включите автоматический поиск. Приложение может проверить доступность нужных сайтов и предложить другой маршрут при сбое.
 
@@ -12,10 +12,21 @@
 | 2.0.5 Preview | Отдельное приложение со своими данными и тестовой подписью | [Ветка preview-505](https://github.com/Bugaga31/vless-card-vpn-app/tree/preview-505) |
 | RU 2.0.6 Preview | Отдельная сборка для испытаний двух узлов | [Тег v2.0.6-preview](https://github.com/Bugaga31/vless-card-vpn-app/tree/v2.0.6-preview) |
 | RU 2.0.7 Preview | Отдельная сборка с ускоренным поиском и профилем «Ритм» | [Тег v2.0.7-preview](https://github.com/Bugaga31/vless-card-vpn-app/tree/v2.0.7-preview) |
+| RU 2.0.8 Preview | Перепроверка связи и автоматический переход на резерв | [Тег v2.0.8-preview](https://github.com/Bugaga31/vless-card-vpn-app/tree/v2.0.8-preview) |
 
 **Оставьте основную версию на телефоне.** Preview не заменяет её, не забирает настройки и не обновляется через стабильный канал. Сохраните резервную копию перед удалением любого приложения.
 
 Для современных 64-битных телефонов выберите файл с окончанием `arm64-v8a.apk`. Для 32-битных ARM предназначен `armeabi-v7a.apk`. Если архитектура неизвестна, подойдёт `universal.apk`.
+
+## RU 2.0.8 Preview
+
+[Универсальный APK](https://github.com/Bugaga31/vless-card-vpn-app/releases/download/v2.0.8-preview/vless-card-2.0.8-preview-universal.apk) · [Инструкция и ограничения](https://github.com/Bugaga31/vless-card-vpn-app/releases/tag/v2.0.8-preview) · [Контрольные суммы](https://github.com/Bugaga31/vless-card-vpn-app/releases/download/v2.0.8-preview/SHA256SUMS.txt)
+
+Установите **VLESS Card · RU 2.0.8** рядом с 2.0.7. При первом подключении подтвердите прямую загрузку списков с GitHub или импортируйте свой TXT. Для старта нужны HTTPS и DNS. Проверку Telegram при старте можно включить отдельно.
+
+После сбоя приложение сохраняет интерфейс VPN, проверяет исходный маршрут и готовит резерв. Если исходная пара ожила, она продолжает работу. При повторном отказе приложение может перейти на другую пару, прошедшую две проверки. При потере связи доступ к интернету может временно отсутствовать. Переключение может прервать открытые соединения.
+
+Для сравнения сетей нажмите «Скопировать без адресов». В сводке видны смены сети и маршрута, восстановления связи и сбои Telegram. Тесты не определяют, распознаёт ли оператор VPN.
 
 ## RU 2.0.7 Preview
 
@@ -85,7 +96,7 @@ chmod +x gradlew
 ./gradlew --no-daemon --max-workers=3 -PstandalonePreview=true -PsplitAbi=true :app:testDebugUnitTest :app:assembleRelease
 ```
 
-Для сборки RU используйте нужный тег `v2.0.7-preview` или `v2.0.6-preview` и добавьте к указанным параметрам Gradle `-PruField=true`.
+Для сборки RU используйте нужный тег `v2.0.8-preview`, `v2.0.7-preview` или `v2.0.6-preview` и добавьте к указанным параметрам Gradle `-PruField=true`.
 
 Сборка создаёт неподписанные APK. Скрипт `tools/sign-preview-505.sh` проверяет имя пакета и подписывает только отдельную тестовую версию одноразовым ключом. Для совместимого обновления 2.0.2 нужен исходный закрытый ключ. Не добавляйте хранилища ключей или пароли в Git.
 
