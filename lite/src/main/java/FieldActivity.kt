@@ -107,8 +107,8 @@ class FieldActivity:Activity() {
         setContentView(ScrollView(this).apply { setBackgroundColor(ink); addView(column) })
         ui.launch { FieldState.flow.collect { render() } }
         work("Читаем список",false) {
-            val file=filesDir.resolve("fixture-field.txt")
-            if(BuildConfig.DEBUG && file.exists()) FieldStore.import(applicationContext,file.readText())
+            val file=if(BuildConfig.DEBUG) filesDir.resolve("fixture-field.txt") else null
+            if(file!=null && file.exists()) FieldStore.import(applicationContext,file.readText())
             else FieldStore.load(applicationContext)
         }
     }

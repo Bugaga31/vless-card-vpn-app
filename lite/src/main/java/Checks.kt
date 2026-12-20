@@ -68,6 +68,7 @@ object Tester {
             val addr = when (h[3].toInt()) { 1 -> ByteArray(4); 4 -> ByteArray(16); else -> error("atyp") }.also { i.readFully(it) }
             val rport = i.readUnsignedShort(); check(rport > 0)
             val relay = InetAddress.getByAddress(addr).let { if (it.isAnyLocalAddress) InetAddress.getByName("127.0.0.1") else it }
+            check(relay.isLoopbackAddress)
             java.net.DatagramSocket().use { u ->
                 onCancel?.invoke { u.close(); s.close() }
                 u.connect(relay, rport)
