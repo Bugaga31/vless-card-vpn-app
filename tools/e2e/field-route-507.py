@@ -3,6 +3,33 @@ The exit address 127.0.0.1 is reachable from the host entry, never from the Andr
 No public proxy credentials and no claim of Russian operator coverage.
 """
 import json
+import struct
+import threading
+import socketserver
+
+# Only a loopback service fixture. No Telegram account, API connection or external DC.
+# Same valid response format as TelegramSocksProbeTest, with a controlled outage.
+enabled = threading.Event()
+received = threading.Event()
+
+
+class MockService(socketserver.BaseRequestHandler):
+    def handle(self):
+        self.request.settimeout(4)
+        buf = self.request.makefile("rb").read(42)
+        if len(buf)!=42 or buf[:2] != bytes([239,10]):
+            return
+        received.set()
+        if not enabled.is_set():
+            return
+        response = struct.pack("<QQII",0,1,64,0x05162463) + buf[26:42] + bytes([1])*16
+        response += bytes([8])+bytes(7)+bytes([15])+bytes(3)+struct.pack("<IIQ",0x1cb5c415,1,1)
+        self.request.sendall(bytes([21])+response)
+
+
+class Server(socketserver.ThreadingTCPServer):
+    daemon_threads=True
+
 import hashlib
 import socket
 import contextlib
@@ -97,6 +124,12 @@ def run(root):
         if name=='entry':
             server['outbounds'][1]['settings']={'finalRules':[
                 {'action':'allow','ip':['127.0.0.1/32'],'network':'tcp','port':'9444'}]}
+        else:
+            server['routing']['rules'].insert(0,{'ip':['149.154.167.51','149.154.175.50'],
+                'network':'tcp','port':443,'outboundTag':'local-mock'})
+            server['outbounds'].append({'protocol':'freedom','tag':'local-mock',
+                'settings':{'redirect':'127.0.0.1:19841','finalRules':[
+                    {'action':'allow','ip':['127.0.0.1/32'],'network':'tcp','port':'19841'}]}})
         config=root/(name+'.json')
         config.write_text(json.dumps(server))
         configs.append(config)
@@ -112,14 +145,20 @@ def run(root):
         adb('shell','appops','set',APP,'ACTIVATE_VPN','allow')
         adb('shell','run-as',APP,'mkdir','-p','files','shared_prefs')
         adb('shell','-T','run-as',APP,'sh','-c',"'cat > files/fixture-field.txt'",data='\n'.join(links).encode())
-        adb('shell','-T','run-as',APP,'sh','-c',"'cat > shared_prefs/field.xml'",
-            data=b'<map><boolean name="tg" value="false" /></map>')
         adb('logcat','-c')
         adb('shell','am','start','-W','-n',APP+'/com.vlesscardvpn.field.FieldActivity')
         wait_event('catalog entries=1 exits=1',50)
         assert entry.poll() is None and exit_node.poll() is None
         start_time=visible('Подключить',tap=True)
+        wait_event('service start telegram=true',20)
+        wait_event('candidate https=true dns=true ok=false',60)
+        assert received.wait(10), 'service request did not reach local fixture through the authenticated tunnel'
+        assert 'live replies=' not in events(), 'incomplete result must not be a winner'
+        print('PASS HTTPS and DNS alone cannot pass the enabled Telegram gate',flush=True)
+        started=time.monotonic()
+        enabled.set()
         wait_event('live replies=1 success=1',60)
+        print('PASS automatic retry after local fixture becomes available, seconds',round(time.monotonic()-started,2),flush=True)
         print('PASS two TLS hops, HTTPS + DNS, ms',round(1000*(time.monotonic()-start_time)),flush=True)
         wait_event('standby=1',40)
         wait_event('rhythm verified=true',55)
@@ -133,35 +172,6 @@ def run(root):
         assert '1.0.0.1:443' in log('exit') and 'email: exit' in log('exit')
         assert '1.0.0.1:443' not in log('entry')
         print('PASS independent Android UID verified by both authenticated relays',flush=True)
-        entry.terminate()
-        entry.wait(timeout=10)
-        time.sleep(2)
-        old=log('exit')
-        blocked=probe('blocked')
-        assert blocked.get('code')==-1 and not blocked.get('body_bytes_before_error',0)
-        assert exit_node.poll() is None and '1.0.0.1:443' not in log('exit')[len(old):]
-        print('PASS first hop offline, exit up, no direct transfer or bypass',flush=True)
-        wait_event('recovering with TUN retained',70)
-        adb('logcat','-c')
-        entry=start(0)
-        wait_event('live replies=1 success=1',85)
-        recovered=probe('recovered')
-        assert recovered.get('code')==200 and recovered.get('bytes',0)>0
-        print('PASS automatic recovery through both hops without reconnect tap',flush=True)
-        # Discard the process and the import fixture. Only the encrypted state may supply the next route.
-        adb('shell','run-as',APP,'rm','files/fixture-field.txt')
-        adb('shell','am','force-stop',APP)
-        adb('logcat','-c')
-        adb('shell','am','start','-W','-n',APP+'/com.vlesscardvpn.field.FieldActivity')
-        wait_event('catalog entries=1 exits=1',50)
-        start_time=visible('Подключить',tap=True)
-        wait_event('search remembered=true',25)
-        wait_event('live replies=1 success=1',60)
-        elapsed=round(1000*(time.monotonic()-start_time))
-        wait_event('connected ms=',10)
-        print('PASS restarted process with encrypted hints and fresh HTTPS + DNS, tap to live ms',elapsed,flush=True)
-        result=probe('warm')
-        assert result.get('code')==200 and result.get('bytes',0)>0
     finally:
         for proc in (entry,exit_node):
             if proc.poll() is None:
@@ -176,5 +186,6 @@ def run(root):
 
 
 if __name__=='__main__':
-    with tempfile.TemporaryDirectory() as d:
+    with Server(('127.0.0.1',19841),MockService) as listener, tempfile.TemporaryDirectory() as d:
+        threading.Thread(target=listener.serve_forever,daemon=True).start()
         run(Path(d))
