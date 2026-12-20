@@ -1,6 +1,6 @@
 # VLESS Card VPN для Android
 
-[Стабильная версия](https://github.com/Bugaga31/vless-card-vpn-app/releases/latest) · [2.0.5 Preview](https://github.com/Bugaga31/vless-card-vpn-app/releases/tag/v2.0.5-preview) · [RU 2.0.6 Preview](https://github.com/Bugaga31/vless-card-vpn-app/releases/tag/v2.0.6-preview) · [RU 2.0.7 Preview](https://github.com/Bugaga31/vless-card-vpn-app/releases/tag/v2.0.7-preview) · [RU 2.0.8 Preview](https://github.com/Bugaga31/vless-card-vpn-app/releases/tag/v2.0.8-preview) · [Сообщить об ошибке](https://github.com/Bugaga31/vless-card-vpn-app/issues)
+[Стабильная версия](https://github.com/Bugaga31/vless-card-vpn-app/releases/latest) · [2.0.5 Preview](https://github.com/Bugaga31/vless-card-vpn-app/releases/tag/v2.0.5-preview) · [RU 2.0.6 Preview](https://github.com/Bugaga31/vless-card-vpn-app/releases/tag/v2.0.6-preview) · [RU 2.0.7 Preview](https://github.com/Bugaga31/vless-card-vpn-app/releases/tag/v2.0.7-preview) · [RU 2.0.8 Preview](https://github.com/Bugaga31/vless-card-vpn-app/releases/tag/v2.0.8-preview) · [3.0 Preview](https://github.com/Bugaga31/vless-card-vpn-app/releases/tag/v3.0.0-preview) · [Сообщить об ошибке](https://github.com/Bugaga31/vless-card-vpn-app/issues)
 
 Клиент Xray для Android 7 и новее. Добавьте конфигурацию или подписку, выберите сервер либо включите автоматический поиск. Приложение может проверить доступность нужных сайтов и предложить другой маршрут при сбое.
 
@@ -13,10 +13,21 @@
 | RU 2.0.6 Preview | Отдельная сборка для испытаний двух узлов | [Тег v2.0.6-preview](https://github.com/Bugaga31/vless-card-vpn-app/tree/v2.0.6-preview) |
 | RU 2.0.7 Preview | Отдельная сборка с ускоренным поиском и профилем «Ритм» | [Тег v2.0.7-preview](https://github.com/Bugaga31/vless-card-vpn-app/tree/v2.0.7-preview) |
 | RU 2.0.8 Preview | Перепроверка связи и автоматический переход на резерв | [Тег v2.0.8-preview](https://github.com/Bugaga31/vless-card-vpn-app/tree/v2.0.8-preview) |
+| 3.0 Preview | Облегчённый клиент с одной кнопкой и стандартным списком | [Тег v3.0.0-preview](https://github.com/Bugaga31/vless-card-vpn-app/tree/v3.0.0-preview) |
 
 **Оставьте основную версию на телефоне.** Preview не заменяет её, не забирает настройки и не обновляется через стабильный канал. Сохраните резервную копию перед удалением любого приложения.
 
 Для современных 64-битных телефонов выберите файл с окончанием `arm64-v8a.apk`. Для 32-битных ARM предназначен `armeabi-v7a.apk`. Если архитектура неизвестна, подойдёт `universal.apk`.
+
+## 3.0 Preview
+
+[Скачать для ARM64](https://github.com/Bugaga31/vless-card-vpn-app/releases/download/v3.0.0-preview/vless-card-3.0.0-preview-arm64-v8a.apk) · [Универсальный APK](https://github.com/Bugaga31/vless-card-vpn-app/releases/download/v3.0.0-preview/vless-card-3.0.0-preview-universal.apk) · [Суммы SHA-256](https://github.com/Bugaga31/vless-card-vpn-app/releases/download/v3.0.0-preview/SHA256SUMS.txt)
+
+Новый модуль `:lite` с нативным экраном Android. Нажмите **Подключить** и подтвердите получение списка и разрешение Android. При повторном запуске используется зашифрованный локальный список. Маршрут каждый раз проходит HTTPS и DNS. Если подходящих узлов мало, после остановки VPN нажмите **Обновить полный список**.
+
+Первая загрузка с GitHub проходит до запуска VPN. Адрес входа виден сети. Публичные узлы принадлежат третьим лицам, страна входа оценивается по базам IP. Скорость и доступность зависят от сети и выбранных серверов. [Как проверить Wi-Fi и мобильную сеть](https://github.com/Bugaga31/vless-card-vpn-app/blob/v3.0.0-preview/docs/preview-3.0.0.md).
+
+Для воспроизведения сборки используйте [инструкции CI из тега](https://github.com/Bugaga31/vless-card-vpn-app/blob/v3.0.0-preview/.github/workflows/preview-600.yml). Перед сборкой `:lite` запустите `tools/preview-assets.py` с универсальным APK 2.0.2. Скрипт проверяет контрольную сумму исходного APK. Для новой локальной сборки потребуется собственная подпись.
 
 ## RU 2.0.8 Preview
 
