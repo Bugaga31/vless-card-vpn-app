@@ -5,6 +5,7 @@ import com.vlesscardvpn.core.Tester
 import com.vlesscardvpn.core.XrayCore
 import com.vlesscardvpn.xray.SocksAuth
 import kotlinx.coroutines.*
+import kotlinx.coroutines.selects.select
 import java.io.Closeable
 import java.net.Authenticator
 import java.net.InetAddress
@@ -35,12 +36,26 @@ class FieldSession(val route: FieldRoute) : Closeable {
                 Tester.dnsViaSocks(auth.port,auth.user,auth.pass,budgetMs=3500,onCancel=bind)
             }
         }
-        val p = CancellableProbe.run { bind ->
+        val web = async { CancellableProbe.run { bind ->
             Tester.probeSocks(auth.port,"https://1.1.1.1/cdn-cgi/trace",big=false,youtube=false,telegram=telegram,
                 user=auth.user,pass=auth.pass,attempts=1,budgetMs=4500,
                 onCall={ call -> bind { call.cancel() } },onCancel=bind)
+        } }
+        // A losing branch cannot become eligible. Release its slot and close its sockets.
+        val dnsFirst = select<Boolean> {
+            dns.onAwait { true }
+            web.onAwait { false }
         }
-        Reading(if(p.works) p.realMs else 0,dns.await(),if(telegram) p.tgOk==true else null)
+        if (dnsFirst && !dns.await() && !web.isCompleted) {
+            web.cancel()
+            return@coroutineScope Reading(-1,false,if (telegram) false else null)
+        }
+        val p=web.await()
+        if (!p.works) {
+            dns.cancel()
+            return@coroutineScope Reading(0,false,if (telegram) false else null)
+        }
+        Reading(p.realMs,dns.await(),if(telegram) p.tgOk==true else null)
     }
     override fun close() {
         listeners.remove(auth.port,auth)

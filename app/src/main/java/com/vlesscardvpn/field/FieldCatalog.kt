@@ -86,23 +86,63 @@ class FieldNode private constructor(val server: Server, val country: String) {
     }
 }
 
-class FieldCatalog private constructor(val entries: List<FieldNode>, val exits: List<FieldNode>, val compact: String) {
+class FieldCatalog private constructor(
+    val entries: List<FieldNode>, val exits: List<FieldNode>, val compact: String,
+    val preferredEntries: Int, val preferredExits: Int
+) {
     val ready get() = entries.isNotEmpty() && exits.isNotEmpty()
     companion object {
-        fun parse(body: String, geo: CountryIndex): FieldCatalog {
-            val inside = linkedMapOf<String, FieldNode>()
-            val outside = linkedMapOf<String, FieldNode>()
-            val text = StringBuilder()
-            for (raw in body.lineSequence().take(50000)) {
-                val line = raw.trim().substringBefore('#')
-                val node = FieldNode.parse(line,geo) ?: continue
-                val pool = if (node.country == "RU") inside else outside
-                if (pool.size >= 256 || node.server.address in pool) continue
-                pool[node.server.address] = node
-                text.appendLine(line)
-                if (inside.size == 256 && outside.size == 256) break
+        private const val DIVIDER = "# field-fallback-v1"
+        private const val LIMIT = 256
+        private class Row(val node: FieldNode, val line: String, val preferred: Boolean)
+
+        // Manual imports have no cloud trust marker. A cloud hint affects ordering only.
+        fun parse(body: String, geo: CountryIndex) = collect("",body,geo,false)
+        fun publicLists(checked: String, rest: String, geo: CountryIndex) = collect(checked,rest,geo,true)
+        fun restore(body: String, geo: CountryIndex): FieldCatalog {
+            val marker = DIVIDER+"\n"
+            return if (body.contains(marker)) collect(body.substringBefore(marker),body.substringAfter(marker),geo,false)
+                else parse(body,geo)
+        }
+
+        private fun collect(checked: String, rest: String, geo: CountryIndex, balance: Boolean): FieldCatalog {
+            val inside = linkedMapOf<String,Row>()
+            val outside = linkedMapOf<String,Row>()
+            fun read(body: String, primary: Boolean) {
+                for (raw in body.lineSequence().take(50000)) {
+                    if (!raw.trimStart().startsWith("vless://")) continue
+                    val line = raw.trim().substringBefore('#')
+                    val node = FieldNode.parse(line,geo) ?: continue
+                    val pool = if (node.country == "RU") inside else outside
+                    val capacity = if (pool === outside && balance) 2048 else LIMIT
+                    if (pool.size >= capacity || node.server.address in pool) continue
+                    pool[node.server.address] = Row(node,line,primary)
+                    if (inside.size == LIMIT && outside.size >= if (balance) 2048 else LIMIT) break
+                }
             }
-            return FieldCatalog(inside.values.toList(),outside.values.toList(),text.toString())
+            read(checked,true)
+            read(rest,false)
+            // A long block of addresses from a single provider must not fill the exit pool.
+            // Keep the cloud ranking within a country and sample several countries per round.
+            fun spread(rows: List<Row>): List<Row> {
+                val depth = mutableMapOf<String,Int>()
+                return rows.map { row ->
+                    val country = row.node.country
+                    val rank = depth[country] ?: 0
+                    depth[country] = rank + 1
+                    rank to row
+                }.sortedBy { it.first }.map { it.second }
+            }
+            val a = inside.values.toList()
+            val b = if (balance) (spread(outside.values.filter { it.preferred }) +
+                spread(outside.values.filterNot { it.preferred })).take(LIMIT) else outside.values.toList()
+            val text = buildString {
+                val rows = a+b
+                rows.filter { it.preferred }.forEach { appendLine(it.line) }
+                appendLine(DIVIDER)
+                rows.filterNot { it.preferred }.forEach { appendLine(it.line) }
+            }
+            return FieldCatalog(a.map { it.node },b.map { it.node },text,a.count { it.preferred },b.count { it.preferred })
         }
     }
 }

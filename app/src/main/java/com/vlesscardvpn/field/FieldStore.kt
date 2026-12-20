@@ -17,10 +17,10 @@ object FieldStore {
     @Synchronized private fun index(ctx: Context): CountryIndex =
         geo ?: CountryIndex.load(ctx.assets.open("geoip")).also { geo=it }
     fun load(ctx: Context) = catalog ?: LocalSecrets.readState(ctx)?.let {
-        FieldCatalog.parse(it,index(ctx)).takeIf { data -> data.ready }?.also { data -> catalog=data }
+        FieldCatalog.restore(it,index(ctx)).takeIf { data -> data.ready }?.also { data -> catalog=data }
     }
-    fun import(ctx: Context, body: String): FieldCatalog {
-        val result = FieldCatalog.parse(body,index(ctx))
+    fun import(ctx: Context, body: String) = save(ctx,FieldCatalog.parse(body,index(ctx)))
+    @Synchronized private fun save(ctx: Context, result: FieldCatalog): FieldCatalog {
         if (result.ready) {
             LocalSecrets.writeState(ctx,result.compact)
             catalog = result
@@ -29,6 +29,7 @@ object FieldStore {
     }
     fun forget(ctx: Context) {
         LocalSecrets.deleteState(ctx)
+        LocalSecrets.deleteFieldHints(ctx)
         catalog=null
     }
     /** Only an explicit UI action may fetch the public catalogue, while this VPN is off. */
@@ -53,6 +54,6 @@ object FieldStore {
             }
         }.awaitAll()
         check(data.any { it.isNotBlank() })
-        import(ctx,data.joinToString("\n"))
+        save(ctx,FieldCatalog.publicLists(data[0],data[1],index(ctx)))
     }
 }

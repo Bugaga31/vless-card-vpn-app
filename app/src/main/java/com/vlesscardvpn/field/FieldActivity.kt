@@ -55,7 +55,7 @@ class FieldActivity:ComponentActivity() {
         var message by remember { mutableStateOf("") }
         var confirm by remember { mutableStateOf(false) }
         val clipboard=LocalClipboardManager.current
-        var copied by remember(state.reports) { mutableStateOf(false) }
+        var copied by remember(state.reports,state.search!=null) { mutableStateOf(false) }
         fun start() {
             val request=Intent(this,FieldVpn::class.java).putExtra("telegram",telegram)
             if(Build.VERSION.SDK_INT>=26) startForegroundService(request) else startService(request)
@@ -110,7 +110,7 @@ class FieldActivity:ComponentActivity() {
             horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 Text("VLESS Card",fontSize=24.sp,fontWeight=FontWeight.Bold,color=Color.White,modifier=Modifier.weight(1f))
-                Text("RU  /  2.0.6",color=ice,fontWeight=FontWeight.Medium,letterSpacing=1.sp)
+                Text("RU  /  2.0.7",color=ice,fontWeight=FontWeight.Medium,letterSpacing=1.sp)
             }
             Text("Телефон   →   Россия   →   Выход",color=muted,fontSize=15.sp)
             ConnectionDial(if(state.running) "Отключить" else "Подключить",state.live,busy || state.running && !state.live,
@@ -126,7 +126,14 @@ class FieldActivity:ComponentActivity() {
                 textAlign=TextAlign.Center,fontSize=19.sp)
             if (state.live) Text("Резервы · ${state.backups}/3   ·   ${if(state.alternate) "Маска готова" else "Поиск маски"}",
                 color=muted,textAlign=TextAlign.Center)
-            else if(state.attempt>0) Text("Попытка ${state.attempt} · без прямого выхода",color=muted)
+            if (state.rhythm.isNotEmpty()) Text(state.rhythm,color=ice,fontSize=14.sp,textAlign=TextAlign.Center)
+            state.search?.let { progress ->
+                Text(progress.text(),color=muted,fontSize=14.sp,textAlign=TextAlign.Center)
+                if (progress.tg>=2) Text("Есть пары с рабочими HTTPS и DNS. Telegram не ответил. Его проверку можно отключить перед новым поиском.",
+                    color=Color(0xFFFFC989),fontSize=14.sp,textAlign=TextAlign.Center)
+                else if (progress.seconds>=20 && progress.failed>0) Text("Пока нет подходящей пары. После остановки поиска можно обновить список кнопкой «С GitHub».",
+                    color=muted,fontSize=14.sp,textAlign=TextAlign.Center)
+            }
             Surface(Modifier.fillMaxWidth(),color=panel,shape=RoundedCornerShape(22.dp)) {
                 Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
                     Text("Проверка сети",fontWeight=FontWeight.Bold,fontSize=18.sp)
@@ -157,9 +164,11 @@ class FieldActivity:ComponentActivity() {
                         }
                         HorizontalDivider(color=Color(0xFF263F51))
                     }
-                    if(state.reports.isEmpty()) Text("После подключения пройдут пять проверок HTTPS и DNS. Смените сеть, чтобы сравнить результаты.",color=muted,fontSize=14.sp)
+                    if(state.reports.isEmpty() && state.search==null) Text("После подключения пройдут пять проверок HTTPS и DNS. Смените сеть, чтобы сравнить результаты.",color=muted,fontSize=14.sp)
                     else OutlinedButton(onClick={
-                        clipboard.setText(AnnotatedString("VLESS Card RU 2.0.6\n"+state.reports.values.joinToString("\n\n") { it.text() }))
+                        val summary=listOfNotNull(state.search?.text(),state.rhythm.takeIf { it.isNotBlank() }) +
+                            state.reports.values.map { it.text() }
+                        clipboard.setText(AnnotatedString("VLESS Card RU 2.0.7\n"+summary.joinToString("\n\n")))
                         copied=true
                     },modifier=Modifier.fillMaxWidth()) {Text(if(copied) "Скопировано" else "Скопировать без адресов")}
                 }
@@ -175,6 +184,8 @@ class FieldActivity:ComponentActivity() {
                     OutlinedButton(onClick={file.launch(arrayOf("*/*"))},enabled=!busy,modifier=Modifier.weight(1f)) {Text("Из файла")}
                     OutlinedButton(onClick={confirm=true},enabled=!busy,modifier=Modifier.weight(1f)) {Text("С GitHub")}
                 }
+                Text("Ритм подбирает профиль по задержкам после подключения. При повторном поиске учитываются удачные маршруты за последние сутки.",
+                    color=muted,fontSize=13.sp,lineHeight=18.sp)
                 if(catalog!=null) TextButton(onClick={
                     FieldStore.forget(this@FieldActivity)
                     catalog=null

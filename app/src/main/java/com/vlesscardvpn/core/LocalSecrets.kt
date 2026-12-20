@@ -98,9 +98,21 @@ object LocalSecrets {
         try { out.write(data); f.finishWrite(out) } catch (e: Exception) { f.failWrite(out); throw e }
     }
     @Synchronized fun deletePhoneModel(ctx: Context) { phoneFile(ctx).delete() }
+    private fun fieldHints(ctx: Context) = AtomicFile(File(ctx.noBackupFilesDir, "field-hints.enc"))
+    @Synchronized fun readFieldHints(ctx: Context): String? = try {
+        SecretEnvelope.open(key(), "field-hints-v1", fieldHints(ctx).openRead().use { BoundedInput.read(it,4096) })
+    } catch (_: java.io.FileNotFoundException) { null }
+    @Synchronized fun writeFieldHints(ctx: Context, text: String) {
+        val data = SecretEnvelope.seal(key(), "field-hints-v1", text)
+        require(data.size <= 4096)
+        val f = fieldHints(ctx)
+        val out = f.startWrite()
+        try { out.write(data); f.finishWrite(out) } catch (e: Exception) { f.failWrite(out); throw e }
+    }
+    @Synchronized fun deleteFieldHints(ctx: Context) { fieldHints(ctx).delete() }
     @Synchronized fun deleteState(ctx: Context) { stateFile(ctx).delete() }
     @Synchronized fun destroy(ctx: Context) {
-        stateFile(ctx).delete(); phoneFile(ctx).delete()
+        stateFile(ctx).delete(); phoneFile(ctx).delete(); fieldHints(ctx).delete()
         KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry(ALIAS) }
     }
 }
