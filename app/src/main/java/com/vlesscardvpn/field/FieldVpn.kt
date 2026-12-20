@@ -43,6 +43,7 @@ class FieldVpn : VpnService() {
         foreground("Подготовка VPN")
         state.update { it.interrupt().copy(running=true,line="Подготовка VPN",attempt=0) }
         val tg=intent?.getBooleanExtra("telegram",true) ?: true
+        trace("service start telegram=$tg")
         service=scope.launch {
             var fd: ParcelFileDescriptor?=null
             var end="VPN выключен"
@@ -143,7 +144,8 @@ class FieldVpn : VpnService() {
             }
             val masks=FieldRoute.Profile.values()
             fun pair(index:Int):FieldRoute {
-                val profile=if(index%3==0 && link==Link.CELL) FieldRoute.Profile.MOBILE else masks[index%masks.size]
+                val offset=if(link==Link.CELL) FieldRoute.Profile.MOBILE.ordinal else 0
+                val profile=masks[(index+offset)%masks.size]
                 return FieldRoute(entries[index%entries.size],exits[(index+index/entries.size)%exits.size],profile)
             }
             state.update { it.interrupt().copy(line="Проверяю цепочки · ${link.label}",attempt=wave+1) }
@@ -203,9 +205,10 @@ class FieldVpn : VpnService() {
                                     }
                                 }
                                 // No indefinite standby claims, nor continuous polling of an idle phone.
-                                delay(90_100)
-                                publish()
-                                delay(90_000)
+                                repeat(12) {
+                                    delay(6000)
+                                    publish()
+                                }
                             }
                         }
                         try {
@@ -235,7 +238,10 @@ class FieldVpn : VpnService() {
                     TProxyService.stop()
                     filesDir.resolve("hev-socks5-tunnel.yaml").delete()
                     state.update { it.interrupt().copy(line="Проверяю резерв") }
-                    if(currentCoroutineContext().isActive) foreground("Проверяю резерв")
+                    if(currentCoroutineContext().isActive) {
+                        trace("recovering with TUN retained")
+                        foreground("Проверяю резерв")
+                    }
                     start=now()
                 }
             }

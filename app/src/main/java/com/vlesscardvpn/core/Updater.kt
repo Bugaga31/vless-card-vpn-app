@@ -64,8 +64,12 @@ object Updater {
         if (!enabled) cancelBackground()
         if (enabled) check(ctx = ctx)
     }
+    // Only the regular application declares UpdateJob and RECEIVE_BOOT_COMPLETED.
+    @android.annotation.SuppressLint("MissingPermission")
     fun schedule(ctx: Context) {
-        if (com.vlesscardvpn.BuildConfig.STANDALONE_PREVIEW) return
+        if (com.vlesscardvpn.BuildConfig.STANDALONE_PREVIEW ||
+            ctx.checkSelfPermission(android.Manifest.permission.RECEIVE_BOOT_COMPLETED) !=
+                android.content.pm.PackageManager.PERMISSION_GRANTED) return
         val js = ctx.getSystemService(Context.JOB_SCHEDULER_SERVICE) as android.app.job.JobScheduler
         if (!autoDownload(ctx)) { js.cancel(13901); return }
         val job = android.app.job.JobInfo.Builder(13901, android.content.ComponentName(ctx, UpdateJob::class.java))

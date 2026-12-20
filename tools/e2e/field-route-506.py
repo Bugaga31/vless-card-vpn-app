@@ -92,6 +92,11 @@ def run(root):
                     'tlsSettings':{'certificates':[{'certificateFile':str(cert),'keyFile':str(key)}]}}}],
             'outbounds':[{'protocol':'blackhole','tag':'block'},{'protocol':'freedom','tag':'test'}],
             'routing':{'rules':[{'ip':allowed,'network':'tcp','port':9444 if name=='entry' else 443,'outboundTag':'test'}]}}
+        # Xray's private-address guard needs one exact loopback exception on
+        # the simulated entry server. This config never enters an Android build.
+        if name=='entry':
+            server['outbounds'][1]['settings']={'finalRules':[
+                {'action':'allow','ip':['127.0.0.1/32'],'network':'tcp','port':'9444'}]}
         config=root/(name+'.json')
         config.write_text(json.dumps(server))
         configs.append(config)
@@ -111,7 +116,8 @@ def run(root):
             data=b'<map><boolean name="tg" value="false" /></map>')
         adb('logcat','-c')
         adb('shell','am','start','-W','-n',APP+'/com.vlesscardvpn.field.FieldActivity')
-        visible('Входы RU · 1     Выходы · 1')
+        wait_event('catalog entries=1 exits=1',50)
+        assert entry.poll() is None and exit_node.poll() is None
         start_time=visible('Подключить',tap=True)
         wait_event('live replies=1 success=1',60)
         print('PASS two TLS hops, HTTPS + DNS, ms',round(1000*(time.monotonic()-start_time)),flush=True)
@@ -133,6 +139,7 @@ def run(root):
         assert blocked.get('code')==-1 and not blocked.get('body_bytes_before_error',0)
         assert exit_node.poll() is None and '1.0.0.1:443' not in log('exit')[len(old):]
         print('PASS first hop offline, exit up, no direct transfer or bypass',flush=True)
+        wait_event('recovering with TUN retained',70)
         adb('logcat','-c')
         entry=start(0)
         wait_event('live replies=1 success=1',85)
@@ -144,7 +151,11 @@ def run(root):
             if proc.poll() is None:
                 proc.terminate()
                 proc.wait(timeout=10)
-        print(events()[-1500:])
+        print(events()[:1300],events()[-1400:])
+        crash=adb('logcat','-b','crash','-d','-t','80',check=False)
+        if 'FATAL EXCEPTION' in crash:
+            print('Crash sites:',[line.split('at ')[-1][:140] for line in crash.splitlines()
+                if 'at com.vlesscardvpn.' in line][:6])
         adb('shell','am','force-stop',APP,check=False)
 
 

@@ -74,13 +74,17 @@ class FieldActivity:ComponentActivity() {
             scope.launch {
                 try {
                     val result=withContext(Dispatchers.IO) { block() }
+                    if (BuildConfig.DEBUG) android.util.Log.i("FieldTest","catalog entries=${result?.entries?.size} exits=${result?.exits?.size}")
                     if(result?.ready==true) {
                         catalog=result
                         message=""
                         if(thenConnect) connect()
                     } else message=if(result==null) "" else "Нет подходящей пары RU и зарубежного выхода. Выберите другой список."
                 } catch(e:CancellationException) { throw e }
-                catch(_:Exception) { message="Не удалось загрузить список. Попробуйте файл или другую сеть." }
+                catch(e:Exception) {
+                    if (BuildConfig.DEBUG) android.util.Log.i("FieldTest","import failure="+e.javaClass.simpleName)
+                    message="Не удалось загрузить список. Попробуйте файл или другую сеть."
+                }
                 finally { busy=false }
             }
         }
