@@ -63,8 +63,18 @@ internal object ProfileChoice {
  */
 internal class FieldPlan(catalog: FieldCatalog, link: Link, private val random: Random = Random.Default) {
     private fun order(nodes: List<FieldNode>, priority: Int): List<FieldNode> {
-        val good = nodes.take(priority).shuffled(random)
-        val rest = nodes.drop(priority).shuffled(random)
+        // Avoid spending every concurrent slot on a single subnet or country.
+        fun spread(pool: List<FieldNode>): List<FieldNode> {
+            val depth=mutableMapOf<String,Int>()
+            return pool.shuffled(random).map { node ->
+                val key=if(node.country=="RU") node.server.address.substringBeforeLast('.') else node.country
+                val rank=depth[key] ?: 0
+                depth[key]=rank+1
+                rank to node
+            }.sortedBy { it.first }.map { it.second }
+        }
+        val good = spread(nodes.take(priority))
+        val rest = spread(nodes.drop(priority))
         if (good.isEmpty() || rest.isEmpty()) return good+rest
         val order = mutableListOf<FieldNode>()
         var j=0

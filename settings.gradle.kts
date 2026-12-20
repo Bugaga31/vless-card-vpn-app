@@ -19,3 +19,4 @@ include(":vpn-test-probe")
 
 // Separate UID; real Android Keystore/migration checks, never shipped in the VPN APK.
 include(":security-test-probe")
+include(":lite")

@@ -178,9 +178,9 @@ class FieldVpn : VpnService() {
                 val retry=if (fromMemory) emptyList() else listOfNotNull(deferred.poll())
                 val choices=drops.rank(queue.take(warm+retry,12),now())
                 val quick=when {
-                    fromMemory || wave>1 || catalog.entries.size<4 || choices.size<8 -> 0L
-                    link==Link.CELL -> 2400L
-                    else -> 1900L
+                    wave>2 || catalog.entries.size<4 || choices.size<8 -> 0L
+                    link==Link.CELL -> 2100L
+                    else -> 1600L
                 }
                 val title=if (fromMemory) "Проверяю сохранённый путь" else "Ищу маршрут через RU"
                 state.update { it.interrupt().copy(line=title,attempt=wave+1,
