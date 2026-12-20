@@ -33,6 +33,9 @@ internal class FieldHints private constructor(private val rows: MutableList<Hint
         rows.add(if (primary || head<0) 0 else head+1,hint)
         rows.removeAll(rows.filter { it.link==link }.drop(4).toSet())
     }
+    fun discard(link: Link, route: FieldRoute) {
+        rows.removeAll { it.link==link && it.entry==route.entry.server.id && it.exit==route.exit.server.id }
+    }
     fun routes(link: Link, catalog: FieldCatalog, now: Long): List<FieldRoute> {
         val matching=rows.filter { it.link==link && it.time in (now-TTL)..now }
         if (matching.isEmpty()) return emptyList()
@@ -92,10 +95,22 @@ internal class FieldPlan(catalog: FieldCatalog, link: Link, private val random: 
         while (rows.size<limit && cursor<end) add(at(cursor++))
         return rows.values.toList()
     }
-    fun spares(route: FieldRoute): List<FieldRoute> {
-        val candidates = (0..15).map { at(cursor+it) }.filter { it.entry!=route.entry }
-            .distinctBy { it.entry }.take(3)
-        return listOf(route.alternate())+candidates
+    fun spares(route: FieldRoute, round: Int = 0): List<FieldRoute> {
+        val pool=(0..15).map { at(cursor+round*3+it) }
+        val candidates=pool.filter { it.entry!=route.entry }.distinctBy { it.entry }.take(3)
+        return candidates+route.alternate()
+    }
+
+    /** The same working entry with a different exit can rescue a small catalogue, too. */
+    fun repair(route: FieldRoute, reserves: List<FieldRoute>, offset: Int, limit: Int): List<FieldRoute> {
+        val pool=(0..15).map { at(cursor+offset*limit+it) }
+        val pairs=(reserves+pool).filter { it.entry!=route.entry || it.exit!=route.exit }
+            .distinctBy { it.entry to it.exit }
+        val different=pairs.filter { it.entry!=route.entry }
+        val same=pairs.filter { it.entry==route.entry }
+        val partner=exits.firstOrNull { it!=route.exit }?.let { FieldRoute(route.entry,it,route.profile) }
+        return (different.take(2)+same.take(1)+listOfNotNull(partner)+different.drop(2)+same.drop(1))
+            .distinctBy { it.entry to it.exit }.take(limit)
     }
     companion object {
         fun pause(round: Int, small: Boolean): Long = when {
@@ -115,7 +130,9 @@ internal object FieldRace {
     suspend fun <R,S: Closeable> first(
         choices: List<R>, parallelism: Int, headStart: Long, current: () -> Boolean,
         create: (R) -> S, measure: suspend (S) -> Reading,
-        rejected: (Reading?) -> Unit
+        rejected: (Reading?) -> Unit,
+        quickMs: Long = 0L,
+        retrySlow: (R) -> Unit = {}
     ): Result<S>? {
         val owned=ConcurrentLinkedQueue<S>()
         var winner: Result<S>?=null
@@ -136,7 +153,9 @@ internal object FieldRace {
                             try {
                                 session=create(choices[i])
                                 owned.add(session)
-                                reading=withTimeoutOrNull(4800L) { measure(session) }
+                                val budget=Continuity.budget(quickMs,i,count,choices.size)
+                                reading=withTimeoutOrNull(budget) { measure(session) }
+                                if (reading==null && budget<4800L) retrySlow(choices[i])
                                 if (reading?.ok==true) {
                                     offered=events.trySend(Result(session,reading)).isSuccess
                                     break

@@ -26,18 +26,19 @@ class FieldSession(val route: FieldRoute) : Closeable {
         core.start(config)
         check(alive)
     }
-    suspend fun measure(telegram: Boolean): Reading = try { sample(telegram) }
+    suspend fun measure(telegram: Boolean, alternate: Boolean=false): Reading = try { sample(telegram,alternate) }
         catch(e: CancellationException) { throw e }
         catch(_: Exception) { Reading(0,false,if(telegram) false else null) }
 
-    private suspend fun sample(telegram: Boolean): Reading = coroutineScope {
+    private suspend fun sample(telegram: Boolean, alternate: Boolean): Reading = coroutineScope {
         val dns = async {
             CancellableProbe.run { bind ->
                 Tester.dnsViaSocks(auth.port,auth.user,auth.pass,budgetMs=3500,onCancel=bind)
             }
         }
         val web = async { CancellableProbe.run { bind ->
-            Tester.probeSocks(auth.port,"https://1.1.1.1/cdn-cgi/trace",big=false,youtube=false,telegram=telegram,
+            val target=if (alternate) "https://1.0.0.1/cdn-cgi/trace" else "https://1.1.1.1/cdn-cgi/trace"
+            Tester.probeSocks(auth.port,target,big=false,youtube=false,telegram=telegram,
                 user=auth.user,pass=auth.pass,attempts=1,budgetMs=4500,
                 onCall={ call -> bind { call.cancel() } },onCancel=bind)
         } }

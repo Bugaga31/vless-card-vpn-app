@@ -13,7 +13,7 @@ fun versionOf(n: Int) = if (n >= 500) "2.0.${n - 500}" else if (n > 110) "1.2.${
 val standalonePreview = providers.gradleProperty("standalonePreview").orNull == "true"
 val ruField = providers.gradleProperty("ruField").orNull == "true"
 require(!ruField || standalonePreview) { "Field builds require a dedicated standalone package" }
-val releaseNumber = if (ruField) 507 else if (standalonePreview) 505 else providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull() ?: 505
+val releaseNumber = if (ruField) 508 else if (standalonePreview) 505 else providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.toIntOrNull() ?: 505
 val betaPreview = providers.gradleProperty("betaPreview").orNull == "true"
 // Release universal APK must run native x86 on CI, not translate Go/ARM system-register instructions.
 // Dedicated arm64 split stays small. Legacy ARM-only builds remain available explicitly.
@@ -119,8 +119,8 @@ android {
     namespace = "com.vlesscardvpn"
     compileSdk = 34
     defaultConfig {
-        applicationId = if (ruField) "com.vlesscardvpn.preview507" else if (standalonePreview) "com.vlesscardvpn.preview505" else if (betaPreview) "com.vlesscardvpn.beta2" else "com.vlesscardvpn"
-        manifestPlaceholders["vpnAppLabel"] = if (ruField) "VLESS Card · RU 2.0.7" else if (standalonePreview) "VLESS Card 2.0.5" else if (betaPreview) "VLESS Card · Beta" else "VLESS Card"
+        applicationId = if (ruField) "com.vlesscardvpn.preview508" else if (standalonePreview) "com.vlesscardvpn.preview505" else if (betaPreview) "com.vlesscardvpn.beta2" else "com.vlesscardvpn"
+        manifestPlaceholders["vpnAppLabel"] = if (ruField) "VLESS Card · RU 2.0.8" else if (standalonePreview) "VLESS Card 2.0.5" else if (betaPreview) "VLESS Card · Beta" else "VLESS Card"
         minSdk = 24
         targetSdk = 34
         versionCode = releaseNumber

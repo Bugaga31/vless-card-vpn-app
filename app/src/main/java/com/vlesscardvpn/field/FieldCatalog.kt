@@ -78,7 +78,7 @@ class FieldNode private constructor(val server: Server, val country: String) {
             // Only a debug APK can exercise the two local endpoints of the CI fixture.
             if (BuildConfig.DEBUG && s.sni=="node.test" && s.security=="tls" && s.pcs.length==64) {
                 if (s.address=="10.0.2.2" && s.port in 8444..8447) return FieldNode(s,"RU")
-                if (s.address=="127.0.0.1" && s.port in 9444..9447) return FieldNode(s,"NL")
+                if ((s.address=="127.0.0.1" || s.address=="127.0.0.2") && s.port in 9444..9447) return FieldNode(s,"NL")
             }
             val cc = geo.country(s.address) ?: return null
             return FieldNode(s,cc)

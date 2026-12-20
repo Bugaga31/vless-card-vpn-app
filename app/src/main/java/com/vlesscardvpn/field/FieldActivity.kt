@@ -49,7 +49,7 @@ class FieldActivity:ComponentActivity() {
         val scope=rememberCoroutineScope()
         val state by FieldState.flow.collectAsState()
         val prefs=remember { getSharedPreferences("field",MODE_PRIVATE) }
-        var telegram by remember { mutableStateOf(prefs.getBoolean("tg",true)) }
+        var telegram by remember { mutableStateOf(prefs.getBoolean("tg",false)) }
         var catalog by remember { mutableStateOf(FieldStore.catalog) }
         var busy by remember { mutableStateOf(true) }
         var message by remember { mutableStateOf("") }
@@ -110,11 +110,11 @@ class FieldActivity:ComponentActivity() {
             horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 Text("VLESS Card",fontSize=24.sp,fontWeight=FontWeight.Bold,color=Color.White,modifier=Modifier.weight(1f))
-                Text("RU  /  2.0.7",color=ice,fontWeight=FontWeight.Medium,letterSpacing=1.sp)
+                Text("RU  /  2.0.8",color=ice,fontWeight=FontWeight.Medium,letterSpacing=1.sp)
             }
             Text("Телефон   →   Россия   →   Выход",color=muted,fontSize=15.sp)
             ConnectionDial(if(state.running) "Отключить" else "Подключить",state.live,busy || state.running && !state.live,
-                state.live,Modifier) {
+                state.live && !state.degraded,Modifier) {
                 when {
                     state.running -> startService(Intent(this@FieldActivity,FieldVpn::class.java).setAction("stop"))
                     busy -> Unit
@@ -122,10 +122,11 @@ class FieldActivity:ComponentActivity() {
                     else -> connect()
                 }
             }
-            Text(message.ifBlank { state.line },color=if(state.live) mint else Color.White,fontWeight=FontWeight.SemiBold,
+            Text(message.ifBlank { state.line },color=if(state.degraded) Color(0xFFFFC989) else if(state.live) mint else Color.White,fontWeight=FontWeight.SemiBold,
                 textAlign=TextAlign.Center,fontSize=19.sp)
             if (state.live) Text("Резервы · ${state.backups}/3   ·   ${if(state.alternate) "Маска готова" else "Поиск маски"}",
                 color=muted,textAlign=TextAlign.Center)
+            if (state.notice.isNotEmpty()) Text(state.notice,color=Color(0xFFFFC989),textAlign=TextAlign.Center,fontSize=14.sp)
             if (state.rhythm.isNotEmpty()) Text(state.rhythm,color=ice,fontSize=14.sp,textAlign=TextAlign.Center)
             state.search?.let { progress ->
                 Text(progress.text(),color=muted,fontSize=14.sp,textAlign=TextAlign.Center)
@@ -166,18 +167,20 @@ class FieldActivity:ComponentActivity() {
                     }
                     if(state.reports.isEmpty() && state.search==null) Text("После подключения пройдут пять проверок HTTPS и DNS. Смените сеть, чтобы сравнить результаты.",color=muted,fontSize=14.sp)
                     else OutlinedButton(onClick={
-                        val summary=listOfNotNull(state.search?.text(),state.rhythm.takeIf { it.isNotBlank() }) +
+                        val summary=listOfNotNull(state.search?.text(),state.notice.takeIf { it.isNotBlank() },state.rhythm.takeIf { it.isNotBlank() }) +
                             state.reports.values.map { it.text() }
-                        clipboard.setText(AnnotatedString("VLESS Card RU 2.0.7\n"+summary.joinToString("\n\n")))
+                        clipboard.setText(AnnotatedString("VLESS Card RU 2.0.8\n"+summary.joinToString("\n\n")))
                         copied=true
                     },modifier=Modifier.fillMaxWidth()) {Text(if(copied) "Скопировано" else "Скопировать без адресов")}
                 }
             }
             if(!state.running) {
                 Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                    Text("Проверять Telegram",color=Color.White,modifier=Modifier.weight(1f))
+                    Text("Требовать Telegram при старте",color=Color.White,modifier=Modifier.weight(1f))
                     Switch(checked=telegram,onCheckedChange={telegram=it;prefs.edit().putBoolean("tg",it).apply()},enabled=!busy)
                 }
+                Text("HTTPS и DNS проверяются всегда. Если Telegram не отвечает во время сеанса, VPN сохраняет рабочий маршрут.",
+                    color=muted,fontSize=13.sp,lineHeight=18.sp)
                 Text(catalog?.let { "Входы RU · ${it.entries.size}     Выходы · ${it.exits.size}" } ?: "При первом запуске нужен список серверов",
                     color=muted,fontSize=14.sp)
                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
