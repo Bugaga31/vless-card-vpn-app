@@ -1,6 +1,6 @@
 # VLESS Card VPN для Android
 
-[Стабильная версия](https://github.com/Bugaga31/vless-card-vpn-app/releases/latest) · [2.0.5 Preview](https://github.com/Bugaga31/vless-card-vpn-app/releases/tag/v2.0.5-preview) · [RU 2.0.6 Preview](https://github.com/Bugaga31/vless-card-vpn-app/releases/tag/v2.0.6-preview) · [Сообщить об ошибке](https://github.com/Bugaga31/vless-card-vpn-app/issues)
+[Стабильная версия](https://github.com/Bugaga31/vless-card-vpn-app/releases/latest) · [2.0.5 Preview](https://github.com/Bugaga31/vless-card-vpn-app/releases/tag/v2.0.5-preview) · [RU 2.0.6 Preview](https://github.com/Bugaga31/vless-card-vpn-app/releases/tag/v2.0.6-preview) · [RU 2.0.7 Preview](https://github.com/Bugaga31/vless-card-vpn-app/releases/tag/v2.0.7-preview) · [Сообщить об ошибке](https://github.com/Bugaga31/vless-card-vpn-app/issues)
 
 Клиент Xray для Android 7 и новее. Добавьте конфигурацию или подписку, выберите сервер либо включите автоматический поиск. Приложение может проверить доступность нужных сайтов и предложить другой маршрут при сбое.
 
@@ -11,10 +11,23 @@
 | 2.0.2 | Основное приложение | [Тег v2.0.2](https://github.com/Bugaga31/vless-card-vpn-app/tree/v2.0.2) |
 | 2.0.5 Preview | Отдельное приложение со своими данными и тестовой подписью | [Ветка preview-505](https://github.com/Bugaga31/vless-card-vpn-app/tree/preview-505) |
 | RU 2.0.6 Preview | Отдельная сборка для испытаний двух узлов | [Тег v2.0.6-preview](https://github.com/Bugaga31/vless-card-vpn-app/tree/v2.0.6-preview) |
+| RU 2.0.7 Preview | Отдельная сборка с ускоренным поиском и профилем «Ритм» | [Тег v2.0.7-preview](https://github.com/Bugaga31/vless-card-vpn-app/tree/v2.0.7-preview) |
 
 **Оставьте основную версию на телефоне.** Preview не заменяет её, не забирает настройки и не обновляется через стабильный канал. Сохраните резервную копию перед удалением любого приложения.
 
 Для современных 64-битных телефонов выберите файл с окончанием `arm64-v8a.apk`. Для 32-битных ARM предназначен `armeabi-v7a.apk`. Если архитектура неизвестна, подойдёт `universal.apk`.
+
+## RU 2.0.7 Preview
+
+[Универсальный APK](https://github.com/Bugaga31/vless-card-vpn-app/releases/download/v2.0.7-preview/vless-card-2.0.7-preview-universal.apk) · [Инструкция и ограничения](https://github.com/Bugaga31/vless-card-vpn-app/releases/tag/v2.0.7-preview) · [Контрольные суммы](https://github.com/Bugaga31/vless-card-vpn-app/releases/download/v2.0.7-preview/SHA256SUMS.txt)
+
+Установите **VLESS Card · RU 2.0.7** рядом с 2.0.6. Нажмите «Подключить». С вашего согласия приложение напрямую обратится к GitHub за списками до запуска VPN. Если у вас есть доверенные серверы, можно загрузить их кнопкой «Из файла». Адреса входов видны сети. Это экспериментальная сборка для испытаний.
+
+Приложение проверяет до четырёх вариантов одновременно. Когда один из них не проходит проверку, его место занимает следующий. При повторном запуске приложение в первую очередь проверяет рабочие маршруты за последние сутки. Подсказки хранятся на телефоне в зашифрованном виде отдельно для Wi-Fi, мобильной и прочих сетей. Их можно удалить кнопкой «Очистить список и замеры».
+
+«Ритм» рассчитывает параметры первого TLS-соединения в Xray по двум удачным пробам. Затем он проверяет получившийся профиль на том же маршруте. Результат сравнения влияет на следующий запуск. Успешные проверки показывают доступность связи и задержку. Они не подтверждают невидимость для оператора.
+
+Если поиск затянулся, нажмите **«Скопировать без адресов»** прямо во время поиска. Сводка покажет время и число отказов по каждому типу проверки. Чтобы сравнить сети, дождитесь пяти проб на Wi-Fi, отключите Wi-Fi при включённых мобильных данных и дождитесь второй серии.
 
 ## RU 2.0.6 Preview
 
@@ -72,7 +85,7 @@ chmod +x gradlew
 ./gradlew --no-daemon --max-workers=3 -PstandalonePreview=true -PsplitAbi=true :app:testDebugUnitTest :app:assembleRelease
 ```
 
-Для сборки RU используйте тег `v2.0.6-preview` и добавьте к указанным параметрам Gradle `-PruField=true`.
+Для сборки RU используйте нужный тег `v2.0.7-preview` или `v2.0.6-preview` и добавьте к указанным параметрам Gradle `-PruField=true`.
 
 Сборка создаёт неподписанные APK. Скрипт `tools/sign-preview-505.sh` проверяет имя пакета и подписывает только отдельную тестовую версию одноразовым ключом. Для совместимого обновления 2.0.2 нужен исходный закрытый ключ. Не добавляйте хранилища ключей или пароли в Git.
 
